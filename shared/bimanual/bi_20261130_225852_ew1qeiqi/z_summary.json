@@ -1,0 +1,65 @@
+{
+  "unit": "mm",
+  "difference": "rgb - depth",
+  "point": "palm center",
+  "world": "T_control_camera table frame, z up",
+  "table_check": null,
+  "sides": {
+    "right": {
+      "camera": {
+        "rgb_frames": 1264,
+        "depth_frames": 1254,
+        "paired_frames": 1254,
+        "rgb_mean": 476.33368647030306,
+        "depth_mean": 408.54791570785466,
+        "diff_mean": 67.78577076244837,
+        "diff_std": 28.276128356995923,
+        "diff_abs_median": 63.736619549416986,
+        "diff_rmse": 73.44692064831929,
+        "diff_abs_p95": 110.66465886214506,
+        "diff_abs_max": 147.62944838837768
+      },
+      "world": {
+        "rgb_frames": 1264,
+        "depth_frames": 1254,
+        "paired_frames": 1254,
+        "rgb_mean": 103.32699674109992,
+        "depth_mean": 168.3529759469141,
+        "diff_mean": -65.02597920581421,
+        "diff_std": 28.558751511207706,
+        "diff_abs_median": 59.14186322600504,
+        "diff_rmse": 71.02098464224423,
+        "diff_abs_p95": 108.87806769247533,
+        "diff_abs_max": 145.60941095216796
+      }
+    },
+    "left": {
+      "camera": {
+        "rgb_frames": 1264,
+        "depth_frames": 1259,
+        "paired_frames": 1259,
+        "rgb_mean": 438.26833915269145,
+        "depth_mean": 386.8482409665563,
+        "diff_mean": 51.42009818613512,
+        "diff_std": 14.680076349552262,
+        "diff_abs_median": 50.8211618328117,
+        "diff_rmse": 53.47458404794244,
+        "diff_abs_p95": 76.46104397806205,
+        "diff_abs_max": 108.60762374265335
+      },
+      "world": {
+        "rgb_frames": 1264,
+        "depth_frames": 1259,
+        "paired_frames": 1259,
+        "rgb_mean": 145.65082533596757,
+        "depth_mean": 194.06483881849678,
+        "diff_mean": -48.41401348252922,
+        "diff_std": 13.838011318864144,
+        "diff_abs_median": 47.76704011890928,
+        "diff_rmse": 50.35282771352105,
+        "diff_abs_p95": 72.0562146522775,
+        "diff_abs_max": 86.76201596516367
+      }
+    }
+  }
+}
