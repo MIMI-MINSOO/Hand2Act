@@ -124,6 +124,107 @@ python -m handdata.apps.offline --video data/raw/ep001.mov --out data/ep001 --re
 | 손 모델 | `paths.hand_model` | board 방식 / ruler 방식 json |
 | 손 두께 보정 | `hand_model.plane_offset` | 0 ~ 0.015 m |
 
+## 카메라 1대 + 손바닥 템플릿 + PnP (mono)
+
+고정 카메라 1대로 손 6DoF + 그리퍼를 뽑는 별도 경로. 기존 단안(ChArUco 기반)·스테레오 코드와 독립이며 비교용으로 함께 유지.
+설정은 `configs/mono_palm.yaml` (`default.yaml` 상속), 내부 단위는 **mm**, 로봇/MuJoCo 출력만 **m**.
+
+```
+체커보드 여러 장 ─▶ K, dist            체커보드 1장 ─▶ T_cam_world
+책상에 편 손 1장 ─▶ homography ─▶ hand_template.json (p0,5,9,13,17)
+매 프레임: MediaPipe 21점 ─▶ 손바닥 5점 PnP ─▶ T_cam_hand ─▶ T_world_hand = inv(T_cam_world)·T_cam_hand
+          ─▶ 필터 ─▶ T_base_EE = T_base_world·T_world_hand·T_hand_EE,  gripper 0~1
+```
+
+### 실행 순서 (Windows PowerShell, 저장소 루트)
+
+0. `configs/mono_palm.yaml`의 `world_board.cols/rows/square_mm`을 인쇄한 체커보드에 맞게 수정 (cols·rows = **내부 코너** 수, 칸 크기는 자로 실측).
+   이미 있는 ChArUco 보드를 쓰려면 `world_board.type: charuco`로 두고 `board:` 항목에 보드 사양을 적음.
+1. **calibrate**
+   ```powershell
+   .\.venv\Scripts\python.exe -m handdata.calib.mono_intrinsics --images "calib_raw/mono/*.png"      # 또는 --video x.mp4 --stride 15
+   .\.venv\Scripts\python.exe -m handdata.calib.mono_extrinsics --image calib_raw/mono_world.png     # 또는 --camera 0
+   ```
+   → `calib/mono_intrinsics.json`(+`_vis/`), `calib/mono_extrinsics.json`(+`_vis.png`)
+2. **template** (1회): 체커보드 옆 같은 평면에 손을 쫙 펴서 촬영
+   ```powershell
+   .\.venv\Scripts\python.exe -m handdata.calib.palm_template --image calib_raw/hand_flat.png        # 또는 --camera 0
+   ```
+   → `calib/hand_template.json`. 출력되는 0→9 길이를 자로 재서 비교
+3. **run**
+   ```powershell
+   .\.venv\Scripts\python.exe -m handdata.apps.mono_run --video data/raw/hand.mp4 --out data/mono/run1   # 오프라인
+   .\.venv\Scripts\python.exe -m handdata.apps.mono_live --camera 0                                      # 실시간 (r 기록)
+   ```
+   → `mono_palm.npz`, `meta.json`, `overlay.mp4`, `series.png`
+4. **replay**
+   ```powershell
+   .\.venv\Scripts\python.exe -m handdata.apps.mono_replay data/mono/run1 --loop
+   ```
+   mocap body를 움직임 (로봇 관절은 움직이지 않음). `--mjcf assets/nero/nero_dual.xml`로 장면 변경
+5. **test**
+   ```powershell
+   .\.venv\Scripts\python.exe -m pytest tests/test_mono_palm.py tests/test_mono_calib.py -s     # -s: 오차 표 출력
+   ```
+
+설정 바꿔 비교: `--set mono.pnp.method=ippe mono.pnp.selection=track` / `mono.gripper.method=ratio2d` / `mono.ee.mode=relative` / `mono.smoothing.type=none`
+
+### 저장 형식 `mono_palm.npz`
+
+`action (T,8)` = [pos m(3), quat **wxyz**(4), gripper(1)], `t`, `valid`, `reproj_px`, `flags`, `choice`, `gripper_raw`,
+`ee_pos`, `ee_quat`(**xyzw**, 기존 `postprocess`와 호환), `ee_quat_wxyz`, `T_cam_hand_mm`, `T_world_hand_mm`(필터 전),
+`T_world_hand_smooth_mm`, `T_base_ee_mm`, `uv`. invalid 프레임의 EE·gripper는 NaN. 규약·설정·보정값은 `meta.json`.
+
+### 임의로 정한 설계 (바꾸려면 설정/코드 위치)
+
+| 항목 | 결정 |
+|---|---|
+| 월드 축 | 원점 = 화면 왼쪽 위에 가까운 바깥 내부코너, x = cols, y = rows, z = x×y(**책상 속**). 180° 순서 모호성은 화면 기준으로 고정하므로 카메라/보드를 크게 돌리면 원점이 바뀜 |
+| 손 축 | 기존 `palm_frame`과 동일: 원점 0번, x = 0→9, z = 손바닥 쪽 법선, y = z×x |
+| 코너 왜곡 보정 | homography에 쓰는 보드 코너도 keypoint와 똑같이 undistort |
+| 템플릿 높이 | 기본은 순수 homography(z=0). 관절이 책상에서 약 10mm 떠 있어 템플릿이 커짐 (카메라 거리 620mm 합성 예: 92.0 → 93.7mm, 깊이도 같은 비율로 커짐). `template.plane_offset_mm: 10`으로 보정 |
+| `iterative` | 이전 pose를 초기값으로. 이전 pose가 없거나 재투영이 한도를 넘으면 IPPE로 다시 시작 |
+| `ransac` | 이상점 제거에만 사용하고 pose는 남은 점으로 IPPE (5점에서는 RANSAC pose 자체가 뒤집힌 해일 수 있음) |
+| `selection: track` | 요청 외 추가. 재투영 + 등속 예측 + MediaPipe 법선을 누적해 후보 2개를 함께 추적 |
+| 방법 B 깊이 | 손바닥 5점의 평균 카메라 z |
+| relative | `T_hand`는 월드 기준 손 pose, 0 = 첫 유효 프레임(`c` 키로 재설정). 식 그대로라 `T_hand_EE`는 쓰지 않고, 손 자신의 축 기준 움직임이 EE 축 기준 움직임이 됨 |
+| 필터 순서 | T_world_hand에 적용 후 EE 변환. One Euro 파라미터는 기존 `filter_live`(m 기준)를 공유 |
+| invalid | 손 없음 / PnP 실패 / 재투영 > `max_reproj_px` / 깊이가 `depth_range_mm` 밖. 다음 프레임 초기값으로도 쓰지 않음 |
+| handedness | `hand.input_mirrored: true` (라벨을 뒤집지 않음). mediapipe 1.2.3에서 실제 오른손 영상으로 확인. `side_mismatch`가 계속 뜨면 이 값을 바꿀 것 |
+
+### 합성 데이터 결과 (f=900px, 거리 400~600mm, 손바닥 5점, `tests/test_mono_palm.py -s`)
+
+단일 프레임(IPPE). 광축 = 깊이 방향 오차, 수직 = 화면 방향 오차, 중앙값 / p95
+
+| 자세 | 노이즈 | 이전 pose | 광축 mm | 수직 mm | 회전 ° |
+|---|---|---|---|---|---|
+| 정면 | 1px | 없음 | 5.3 / 24.1 | 0.8 / 2.8 | 10.0 / 25.9 |
+| 정면 | 1px | 있음 | 6.7 / 27.7 | 0.8 / 3.9 | 9.1 / 20.4 |
+| 45° | 1px | 없음 | 3.0 / 44.3 | 0.8 / 6.3 | 1.4 / **86.6** |
+| 45° | 1px | 있음 | 2.4 / 8.5 | 0.7 / 1.6 | 1.2 / 2.5 |
+| 정면 | 2px | 있음 | 9.8 / 43.1 | 1.5 / 6.3 | 13.8 / 24.3 |
+| 45° | 2px | 있음 | 4.9 / 17.1 | 1.3 / 3.3 | 2.3 / 4.9 |
+
+노이즈 0px에서는 모든 경우 오차 0.00. 정면을 지나며 ±50° 기우는 연속 동작에서 20° 넘게 틀린 프레임 비율:
+
+| 방법 | 0px | 1px | 2px |
+|---|---|---|---|
+| `iterative` (이전 pose 초기값) | 0% | 34.7% | 25.5% |
+| `ippe` + `prev` | 0% | 54.0% | 42.2% |
+| `ippe` + `auto` | 0% | 11.0% | 36.2% |
+| `ippe` + `reproj` | 0% | 13.7% | 27.5% |
+| `ippe` + `track` | 0% | 5.2% | 13.7% |
+| `ippe` + `track` + MediaPipe 법선(모의) | 0% | **4.5%** | **10.0%** |
+
+→ 정면 근처를 지나면 이전 pose만으로는 뒤집힌 해에 갇힐 수 있음. 손바닥을 카메라에 대해 20° 이상 기울여 쓰고 `method: ippe, selection: track` 권장
+(기본값은 요청 사양인 `iterative`). 손바닥이 강체·평면이라는 가정, 실제 MediaPipe 편향은 이 표에 없음.
+
+### 알려진 OpenCV 문제와 처리
+
+- 회전이 정확히 180°(손바닥이 카메라 정면)면 `SOLVEPNP_IPPE` 후보가 깨짐 → 템플릿을 화면 방향에 맞춰 돌려 풂
+- 큰 노이즈에서 카메라 뒤(z<0) 해 반환 → 평면 물체라 투영이 같은 앞쪽 pose로 변환
+- Windows 한글 경로에서 `cv2.imread/imwrite` 실패 → `core/imageio.py` 사용
+
 ## 구조
 
 ```
