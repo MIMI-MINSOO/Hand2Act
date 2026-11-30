@@ -68,7 +68,7 @@ def test_quick_template_rejects_bad_detections():
     assert out[:4] == [None] * 4 and out[4] is not None
 
 
-@pytest.mark.skipif(not (ROOT / "assets/nero/nero_dual.xml").exists(), reason="scripts/build_nero_scene.py 필요")
+@pytest.mark.skipif(not (ROOT / "assets/nero/nero_dual.xml").exists(), reason="scripts/build_arm_scene.py 필요")
 @pytest.mark.parametrize("method", ["iterative", "ippe"])
 def test_hand_motion_moves_nero_ee(method):
     """64도 아래를 보는 ego 카메라: 손을 앞 6cm·왼쪽 4cm·위 5cm → EE 도 같은 만큼."""

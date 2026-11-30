@@ -1,4 +1,4 @@
-"""(선택) 저장소의 nero_dual.xml 은 build_nero_scene.py 로 만듦. 이 스크립트는 원본 CAD 가 있을 때만 사용.
+"""(선택) 저장소의 nero_dual.xml 은 build_arm_scene.py 로 만듦. 이 스크립트는 원본 CAD 가 있을 때만 사용.
 
 WeGo NERO 양팔 MuJoCo 장면 생성: AgileX 공식 MuJoCo 팔 모델 + WeGo CAD(STL)의 배치·받침.
 
@@ -294,10 +294,12 @@ def build_scene(arm: mujoco.MjSpec, fits: dict, mount_files: list, head_pos, lif
 HOME_GRIPPER = 0.03      # [m] 홈에서 손가락 하나당 열림 (최대 0.05)
 
 
-def add_home_key(scene: mujoco.MjSpec) -> None:
-    """키프레임 'home': 팔 관절 = configs/nero_dual.yaml 의 arms.<side>.home_q (값은 config 한 곳에서만 관리)."""
-    import yaml
-    arms = yaml.safe_load((ROOT / "configs/nero_dual.yaml").read_text(encoding="utf-8"))["arms"]
+def add_home_key(scene: mujoco.MjSpec, config: str = "configs/nero_dual.yaml") -> None:
+    """키프레임 'home': 팔 관절 = config 의 arms.<side>.home_q (값은 config 한 곳에서만 관리)."""
+    import sys
+    sys.path.insert(0, str(ROOT))
+    from handdata.config import load_config                    # extends 상속 처리
+    arms = load_config(ROOT / config).arms
     m = scene.compile()
     d = mujoco.MjData(m)
     for side, acfg in arms.items():

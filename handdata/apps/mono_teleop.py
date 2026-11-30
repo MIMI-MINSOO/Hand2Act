@@ -1,6 +1,7 @@
-"""[teleop] 카메라 1대 손바닥 PnP → MuJoCo NERO 실시간 조종 (상대 매핑). 보드 캘리브레이션 불필요.
+"""[teleop] 카메라 1대 손바닥 PnP → MuJoCo 로봇(PiPER 기본, NERO 선택) 실시간 조종 (상대 매핑). 보드 캘리브레이션 불필요.
 
-    python -m handdata.apps.mono_teleop                                    # D435i (공장 intrinsic 을 기기에서 읽음)
+    python -m handdata.apps.mono_teleop                                    # D435i + PiPER (공장 intrinsic 을 기기에서 읽음)
+    python -m handdata.apps.mono_teleop --robot-config configs/nero_dual.yaml    # NERO 로
     python -m handdata.apps.mono_teleop --source webcam --camera 0         # 일반 웹캠 (mono_intrinsics.json 또는 화각 근사)
     python -m handdata.apps.mono_teleop --source video --camera x.mp4 --headless
 
@@ -169,7 +170,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     add_config_args(p)
     p.set_defaults(config="configs/mono_palm.yaml")
-    p.add_argument("--robot-config", default="configs/nero_dual.yaml")
+    p.add_argument("--robot-config", default="configs/piper_dual.yaml",
+                   help="조종할 로봇: configs/piper_dual.yaml (기본) | configs/nero_dual.yaml")
     p.add_argument("--arm", default=None, choices=["right", "left"], help="조종할 팔 (기본: hand.side 와 같은 쪽)")
     p.add_argument("--source", default="realsense", choices=["realsense", "webcam", "video"])
     p.add_argument("--camera", default="0", help="webcam 인덱스 또는 영상 파일")

@@ -1,0 +1,20 @@
+# PiPER 양팔 (AgileX agx_arm_urdf 모델). 베이스 위치·테이블·카메라·teleop 설정은 NERO 와 같고 로봇만 다름
+#   모델 생성: python scripts/build_arm_scene.py --robot piper   (결과는 저장소에 포함)
+#   홈 = NERO 홈과 같은 TCP 위치. 방향은 60도 아래 (수직은 이 높이에서 joint5 ±70도 때문에 불가)
+#   home_q 는 build_arm_scene.py --robot piper --solve-home 으로 구함
+extends: nero_dual.yaml
+
+robot:
+  mjcf: assets/piper/piper_dual.xml
+  joints: [right_joint1, right_joint2, right_joint3, right_joint4, right_joint5, right_joint6]
+  home_q: [0.1129, 1.6116, -1.1681, -0.0808, 0.6847, 0.1594]
+
+arms:
+  right:
+    joints: [right_joint1, right_joint2, right_joint3, right_joint4, right_joint5, right_joint6]
+    home_q: [0.1129, 1.6116, -1.1681, -0.0808, 0.6847, 0.1594]
+    actuators: [right_joint1, right_joint2, right_joint3, right_joint4, right_joint5, right_joint6]
+  left:
+    joints: [left_joint1, left_joint2, left_joint3, left_joint4, left_joint5, left_joint6]
+    home_q: [-0.1142, 1.5924, -1.1442, 0.0789, 0.6867, -0.1568]
+    actuators: [left_joint1, left_joint2, left_joint3, left_joint4, left_joint5, left_joint6]

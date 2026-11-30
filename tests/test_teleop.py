@@ -13,7 +13,7 @@ from handdata.core.geometry import make_T, parse_axes, rot_angle
 ROOT = Path(__file__).resolve().parents[1]
 CFG_PATH = ROOT / "configs/nero_dual.yaml"
 pytestmark = pytest.mark.skipif(not (ROOT / "assets/nero/nero_dual.xml").exists(),
-                                reason="scripts/build_nero_scene.py 로 모델 생성 필요")
+                                reason="scripts/build_arm_scene.py 로 모델 생성 필요")
 
 
 def test_config_extends_default():

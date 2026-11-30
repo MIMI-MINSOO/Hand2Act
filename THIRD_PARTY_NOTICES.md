@@ -33,10 +33,10 @@ SOFTWARE.
 
 MediaPipe HandLandmarker 모델(`assets/hand_landmarker.task`, `scripts/download_model.sh`로 받음)은 Google의 Apache-2.0 라이선스를 따릅니다.
 
-## AgileX NERO 로봇 모델
+## AgileX NERO / PiPER 로봇 모델
 
-`assets/nero/agx_arm_urdf/`(메쉬·URDF)는 [agilexrobotics/agx_arm_urdf](https://github.com/agilexrobotics/agx_arm_urdf) (commit `680fa92`, MIT License)의
-파일을 수정 없이 복사했고, `assets/nero/nero_dual.xml`은 그 URDF에서 만들었습니다. 자세한 내용은 `assets/nero/README.md`.
+`assets/nero/agx_arm_urdf/`, `assets/piper/agx_arm_urdf/`(메쉬·URDF)는 [agilexrobotics/agx_arm_urdf](https://github.com/agilexrobotics/agx_arm_urdf) (commit `680fa92`, MIT License)의
+파일을 수정 없이 복사했고, `nero_dual.xml`, `piper_dual.xml`은 그 URDF에서 만들었습니다. 자세한 내용은 `assets/nero/README.md`, `assets/piper/README.md`.
 
 ```
 MIT License
