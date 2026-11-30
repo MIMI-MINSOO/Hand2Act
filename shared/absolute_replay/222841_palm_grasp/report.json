@@ -1,0 +1,119 @@
+{
+  "source": "palm",
+  "anchor": "grasp",
+  "events": [
+    {
+      "side": "right",
+      "close": 145,
+      "open": 284,
+      "cube": 2,
+      "below": 1,
+      "hand_minus_cube_close_mm": [
+        0.0,
+        0.0,
+        -0.0
+      ],
+      "hand_minus_cube_open_mm": [
+        5.4,
+        -4.1,
+        -1.5
+      ],
+      "stacked_at_end": true
+    },
+    {
+      "side": "left",
+      "close": 435,
+      "open": 591,
+      "cube": 0,
+      "below": 2,
+      "hand_minus_cube_close_mm": [
+        0.0,
+        0.0,
+        -0.0
+      ],
+      "hand_minus_cube_open_mm": [
+        8.3,
+        6.3,
+        -3.9
+      ],
+      "stacked_at_end": true
+    }
+  ],
+  "hands": {
+    "right": {
+      "offset_mm": [
+        -23.4,
+        -10.2,
+        44.0
+      ],
+      "filled_frames": 0
+    },
+    "left": {
+      "offset_mm": [
+        -12.5,
+        15.8,
+        34.1
+      ],
+      "filled_frames": 0
+    }
+  },
+  "cube_heights_mm": [
+    40.1,
+    46.0,
+    37.8
+  ],
+  "cube_start_mm": [
+    [
+      4.7,
+      109.2,
+      20.1
+    ],
+    [
+      0.0,
+      0.0,
+      23.0
+    ],
+    [
+      1.1,
+      -128.3,
+      18.9
+    ]
+  ],
+  "cube_final_mm": [
+    [
+      11.0,
+      7.9,
+      103.0
+    ],
+    [
+      -0.6,
+      -0.5,
+      22.8
+    ],
+    [
+      6.4,
+      -2.7,
+      64.3
+    ]
+  ],
+  "max_lift_mm": [
+    119.8,
+    1.2,
+    118.8
+  ],
+  "floor_frames": {
+    "right": 363,
+    "left": 175
+  },
+  "ik_mm": {
+    "right": [
+      2.1,
+      4.7
+    ],
+    "left": [
+      2.0,
+      2.0
+    ]
+  },
+  "grip_source": "recorded fist gripper"
+}

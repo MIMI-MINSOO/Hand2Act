@@ -168,3 +168,8 @@ explicitly unset; IK residual and moving-frame step statistics are not hand erro
 
 ## Common failure cases
 Wrong printed square length silently changes metric scale; mismatched ChArUco IDs corrupt correspondences; unsupported RealSense distortion model corrupts reprojection; moving board with unsynced cameras corrupts stereo extrinsics; resize/crop invalidates K; low corner coverage and blurry views weaken calibration; sensor timestamps across cameras may be incomparable.
+
+## Absolute replay (offline experiment)
+`python -m handdata.apps.absolute_replay SESSION --event side:close:open:cube:below ... --out DIR` registers the table and
+three cubes from hand-free depth frames, maps the RGB palm to the sim at scale 1.0 (origin = middle cube), and replays it with physics.
+Grip frames come from the recorded fist gripper (`--auto side:cube:below`) or are labeled by hand (`--event`); TCP orientation stays at home. `--source depth` is evaluation only. It is not a control path.
