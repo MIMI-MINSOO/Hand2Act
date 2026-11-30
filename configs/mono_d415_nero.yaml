@@ -1,0 +1,37 @@
+# Official NERO single arm on an assumed simulation base; no WeGo CAD placement.
+# Generate: python -m scripts.build_nero_single --nero-dir <agilex_nero directory>
+extends: mono_d415_demo.yaml
+
+robot:
+  mjcf: assets/nero/single/nero_single.xml
+  joints: [right_joint1, right_joint2, right_joint3, right_joint4, right_joint5, right_joint6, right_joint7]
+  ee_site: right_tcp
+  home_q: [-0.6327383501, 0.4822125723, 0.8800452609, 1.6755435121, -0.2585177881, 0.3202999246, 1.1514326093]
+  gripper_joints: [right_gripper_joint1, right_gripper_joint2]
+  ik:
+    max_iters: 40
+    max_pos_err: 0.10
+
+arms:
+  right:
+    joints: [right_joint1, right_joint2, right_joint3, right_joint4, right_joint5, right_joint6, right_joint7]
+    ee_site: right_tcp
+    home_q: [-0.6327383501, 0.4822125723, 0.8800452609, 1.6755435121, -0.2585177881, 0.3202999246, 1.1514326093]
+    gripper_joints: [right_gripper_joint1, right_gripper_joint2]
+
+teleop:
+  align_control_to_view: true
+  pos_scale: 1.0  # 손 이동량과 1:1 (기존 0.5의 두 배)
+  rot_scale: 0.0  # Initial position/height validation; orientation following is separate.
+  camera_view:
+    enabled: true
+    table_z: 0.75
+    base_right_m: 0.20
+    base_body: right_base_link
+    work_yaw_offset_deg: 90.0
+    view_mode: first_person
+    eye_back_m: 0.45
+    eye_left_m: 0.22
+    eye_up_m: 0.60
+    look_down_deg: 35.0
+  viewer: {azimuth: 135, elevation: -25, distance: 1.5, lookat: [0.25, 0.0, 0.95]}

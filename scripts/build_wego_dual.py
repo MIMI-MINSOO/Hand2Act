@@ -81,9 +81,9 @@ def write_stl(path: Path, V: np.ndarray, F: np.ndarray) -> None:
 
 
 # ============================================================================ 팔 모델
-def load_arm_spec(nero_dir: Path) -> mujoco.MjSpec:
+def load_arm_spec(nero_dir: Path, out_dir: Path = OUT) -> mujoco.MjSpec:
     """공식 nero.xml 사본 → 장면용으로 정리한 spec."""
-    dst = OUT / "agilex_nero"
+    dst = out_dir / "agilex_nero"
     (dst / "assets").mkdir(parents=True, exist_ok=True)
     src_xml = nero_dir / "nero.xml"
     shutil.copy2(src_xml, dst / "nero.xml")
@@ -92,7 +92,7 @@ def load_arm_spec(nero_dir: Path) -> mujoco.MjSpec:
         shutil.copy2(nero_dir / "assets" / m.file, dst / "assets" / m.file)
         m.file = f"agilex_nero/assets/{m.file}"
     spec.meshdir = ""
-    spec.modelfiledir = str(OUT)                               # 메쉬 경로 기준 = assets/nero
+    spec.modelfiledir = str(out_dir)                           # 메쉬 경로 기준 = 생성 폴더
 
     for k in list(spec.keys):                                  # 장면 qpos 크기가 달라지므로 키프레임 제거
         spec.delete(k)

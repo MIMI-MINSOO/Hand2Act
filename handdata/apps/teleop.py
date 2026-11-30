@@ -43,6 +43,13 @@ def _scaled_rotation(R: np.ndarray, s: float) -> np.ndarray:
     return cv2.Rodrigues(rv * s)[0]
 
 
+def _tcp_floor(R, f) -> float:
+    """손가락 상자(TCP 좌표)가 테이블 위 clearance 만큼 떠 있는 최저 TCP 높이."""
+    hx, hy, z0, z1 = f.finger_box                        # |x|, |y| 반폭, z 범위 [m]
+    low = -abs(R[2, 0]) * hx - abs(R[2, 1]) * hy + min(R[2, 2] * z0, R[2, 2] * z1)
+    return float(f.table_z + f.clearance - low)
+
+
 class ArmTeleop:
     """팔 하나: anchor(clutch) + One Euro + DLS IK."""
 
@@ -69,6 +76,7 @@ class ArmTeleop:
         self.n_reject = 0
         self.ik = None
         self.target = None
+        self.target_raw = None
 
     def reanchor(self):
         self.anchor = None
@@ -100,8 +108,19 @@ class ArmTeleop:
         self.last_seen = t
         pH0, RH0, pE0, RE0 = self.anchor
         p = pE0 + tcfg.pos_scale * R_bc @ (T_cam_ee[:3, 3] - pH0)
+        floor = None
         dR = _scaled_rotation(R_bc @ (T_cam_ee[:3, :3] @ RH0.T) @ R_bc.T, tcfg.rot_scale)
+        if tcfg.get("table_floor"):
+            # 손끝이 테이블에 눌리면 마찰로 그리퍼가 안 닫힘 → 목표 하한. 내려간 만큼 anchor 를 올려
+            # 손을 다시 들면 바로 따라 올라감
+            floor = _tcp_floor(dR @ RE0, tcfg.table_floor)
+            if p[2] < floor:
+                pE0[2] += floor - p[2]
+                p[2] = floor
+        self.target_raw = (p.copy(), quat_from_R(dR @ RE0))
         p, quat, self.g = self.filt(t, p, quat_from_R(dR @ RE0), g)
+        if floor is not None:
+            p[2] = max(p[2], floor)
         self.target = (p, quat)
         self.ik = self.solver.solve(self.q, p, R_from_quat(quat))
         self.q = self.ik.q
@@ -116,33 +135,91 @@ class ArmTeleop:
             data.qpos[self.g_adr] = self.g * self.g_open
 
 
+def in_grasp(model, data, arm, guide):
+    """물체 중심이 집게 사이(TCP 좌표 상자 안)에 있으면 물체 이름."""
+    tcp, R = data.site_xpos[arm.kin.site_id], data.site_xmat[arm.kin.site_id].reshape(3, 3)
+    for name in guide.objects:
+        if np.all(np.abs((data.body(name).xpos - tcp) @ R) < guide.half_size):
+            return name
+    return None
+
+
+def draw_grasp_guide(mj, model, data, scene, arm, guide):
+    """TCP 에서 테이블로 내린 수직선 + 바닥 원판. 집을 수 있는 위치면 초록."""
+    tcp = data.site_xpos[arm.kin.site_id]
+    rgba = np.array([.1, 1., .2, .9] if in_grasp(model, data, arm, guide) else [1., .9, .1, .7], np.float32)
+    foot = np.array([tcp[0], tcp[1], guide.table_z + .001])
+    for gtype in (mj.mjtGeom.mjGEOM_CAPSULE, mj.mjtGeom.mjGEOM_CYLINDER):
+        geom = scene.geoms[scene.ngeom]
+        mj.mjv_initGeom(geom, gtype, np.array([.012, .001, 0.]), foot, np.eye(3).reshape(-1), rgba)
+        if gtype == mj.mjtGeom.mjGEOM_CAPSULE:
+            mj.mjv_connector(geom, gtype, .002, foot, np.asarray(tcp, float))
+        scene.ngeom += 1
+
+
 class SimScene:
-    def __init__(self, cfg, sides, physics: bool):
+    def __init__(self, cfg, sides, physics: bool, *, show_viewer: bool = True, key_callback=None,
+                 camera_view=None):
         import mujoco
         import mujoco.viewer
         self.mj, self.physics = mujoco, physics
-        self.model = mujoco.MjModel.from_xml_path(str(cfg.resolve(cfg.robot.mjcf)))
+        self.view_info = None
+        self.guide = cfg.get("teleop", {}).get("grasp_guide")
+        if camera_view is None:
+            self.model = mujoco.MjModel.from_xml_path(str(cfg.resolve(cfg.robot.mjcf)))
+        else:
+            from .sim_camera_view import add_camera_view
+            spec = mujoco.MjSpec.from_file(str(cfg.resolve(cfg.robot.mjcf)))
+            self.view_info = add_camera_view(spec, *camera_view)
+            self.model = spec.compile()
         self.data = mujoco.MjData(self.model)
         self.arms = {s: ArmTeleop(cfg, self.model, s, cfg.arms[s]) for s in cfg.arms}
         self.active = [s for s in sides if s in self.arms]
-        for arm in self.arms.values():                   # 시작 자세 = 홈 (물리 모드도 qpos 초기화)
-            self.data.qpos[arm.kin.qpos_adr] = arm.q
-            self.data.qpos[arm.g_adr] = arm.g * arm.g_open
-            arm.write(self.data, physics)
-        mujoco.mj_forward(self.model, self.data)
-        self.viewer = mujoco.viewer.launch_passive(self.model, self.data, show_left_ui=False,
-                                                   show_right_ui=False)
+        for s, arm in self.arms.items():                 # 선택: 물리 그리퍼 위치 게인 (원본 MJCF는 그대로)
+            kp = cfg.arms[s].get("gripper_kp")
+            if kp and arm.act_g:
+                aid = arm.act_g[0]
+                old = self.model.actuator_gainprm[aid, 0]
+                self.model.actuator_gainprm[aid, 0] = kp
+                self.model.actuator_biasprm[aid, 1] = -kp
+                self.model.actuator_biasprm[aid, 2] *= np.sqrt(kp / old)
+        self._init_pose()
+        self.viewer = (mujoco.viewer.launch_passive(self.model, self.data, show_left_ui=False,
+                                                   show_right_ui=False, key_callback=key_callback)
+                       if show_viewer else None)
         v = cfg.get("teleop", {}).get("viewer")
-        if v:
+        if v and self.viewer is not None:
             with self.viewer.lock():
                 self.viewer.cam.azimuth, self.viewer.cam.elevation = v["azimuth"], v["elevation"]
                 self.viewer.cam.distance = v["distance"]
                 self.viewer.cam.lookat[:] = v["lookat"]
+        if self.view_info is not None and self.viewer is not None:
+            with self.viewer.lock():
+                self.viewer.cam.type = mujoco.mjtCamera.mjCAMERA_FIXED
+                self.viewer.cam.fixedcamid = self.model.camera(self.view_info["camera"]).id
         self._t = time.perf_counter()
 
-    def step(self):
+    def _init_pose(self):
+        for arm in self.arms.values():                   # 시작 자세 = 홈 (물리 모드도 qpos 초기화)
+            self.data.qpos[arm.kin.qpos_adr] = arm.q
+            self.data.qpos[arm.g_adr] = arm.g * arm.g_open
+            arm.write(self.data, self.physics)
+        self.mj.mj_forward(self.model, self.data)
+
+    def reset(self):
+        """물체(큐브)와 팔을 처음 상태로. 다음 손 입력에서 다시 anchor."""
+        self.mj.mj_resetData(self.model, self.data)
+        for arm in self.arms.values():
+            arm.go_home()
+            arm.g, arm.last_T, arm.n_reject = 1.0, None, 0
+            arm.ik = arm.target = arm.target_raw = None
+        self._init_pose()
+        self._t = time.perf_counter()
+
+    def step(self, dt=None):
+        """dt: 재생 시 기록된 프레임 간격. None 이면 실제 경과 시간."""
         now = time.perf_counter()
-        dt, self._t = now - self._t, now
+        dt, self._t = (now - self._t if dt is None else dt), now
         for arm in self.arms.values():
             arm.write(self.data, self.physics)
         if self.physics:
@@ -151,14 +228,31 @@ class SimScene:
                 self.mj.mj_step(self.model, self.data)
         else:
             self.mj.mj_forward(self.model, self.data)
-        self.viewer.sync()
+        if self.viewer is not None:
+            self.viewer.sync()
 
     @property
     def running(self):
-        return self.viewer.is_running()
+        return self.viewer is None or self.viewer.is_running()
 
     def close(self):
-        self.viewer.close()
+        if self.viewer is not None:
+            self.viewer.close()
+
+    def set_status(self, text):
+        """Show control state inside the MuJoCo window without another GUI toolkit."""
+        if self.viewer is None:
+            return
+        with self.viewer.lock():
+            scene = self.viewer.user_scn
+            geom = scene.geoms[0]
+            pos = self.data.site_xpos[self.arms[self.active[0]].kin.site_id] + [0, 0, 0.15]
+            self.mj.mjv_initGeom(geom, self.mj.mjtGeom.mjGEOM_LABEL, np.zeros(3), pos,
+                                np.eye(3).reshape(-1), np.array([1., 1., .2, 1.]))
+            geom.label = text
+            scene.ngeom = 1
+            if self.guide:
+                draw_grasp_guide(self.mj, self.model, self.data, scene, self.arms[self.active[0]], self.guide)
 
 
 # ======================================================================== 기록 / 재생

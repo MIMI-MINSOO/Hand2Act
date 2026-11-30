@@ -1,0 +1,58 @@
+# D415 단안 손 → PiPER(오른팔) 물리 시뮬레이션, 큐브 쌓기. 왼팔은 홈에 고정.
+# 모델: origin/feat/mono-palm-pnp (2dcef7b) 의 assets/piper (MIT, assets/piper/README.md)
+# 실제 로봇 base/카메라 calibration 이 아닌 가상 배치.
+extends: mono_d415_demo.yaml
+
+hand:
+  # 설치된 mediapipe 1.2.3 은 거울상이 아닌 영상에서 실제 손을 그대로 알려줌 (true = 라벨을 뒤집지 않음)
+  input_mirrored: true
+
+robot:
+  mjcf: assets/piper/piper_dual.xml
+  joints: [right_joint1, right_joint2, right_joint3, right_joint4, right_joint5, right_joint6]
+  ee_site: right_tcp
+  home_q: [0.1129, 1.6116, -1.1681, -0.0808, 0.6847, 0.1594]
+  gripper_joints: [right_gripper_joint1, right_gripper_joint2]
+  ik:
+    max_iters: 40
+    max_pos_err: 0.10
+
+arms:
+  right:
+    joints: [right_joint1, right_joint2, right_joint3, right_joint4, right_joint5, right_joint6]
+    ee_site: right_tcp
+    home_q: [0.1129, 1.6116, -1.1681, -0.0808, 0.6847, 0.1594]
+    gripper_joints: [right_gripper_joint1, right_gripper_joint2]
+    actuators: [right_joint1, right_joint2, right_joint3, right_joint4, right_joint5, right_joint6]
+    gripper_actuator: right_gripper
+    gripper_kp: 400        # 시뮬레이션 전용. 원본 40은 손가락당 ~0.5N 이라 큐브가 미끄러짐 (힘 제한 10N 유지)
+  left:
+    joints: [left_joint1, left_joint2, left_joint3, left_joint4, left_joint5, left_joint6]
+    ee_site: left_tcp
+    home_q: [-0.1142, 1.5924, -1.1442, 0.0789, 0.6867, -0.1568]
+    gripper_joints: [left_gripper_joint1, left_gripper_joint2]
+    actuators: [left_joint1, left_joint2, left_joint3, left_joint4, left_joint5, left_joint6]
+    gripper_actuator: left_gripper
+    gripper_kp: 400
+
+teleop:
+  align_control_to_view: true
+  pos_scale: 1.0
+  # 실제 편 손은 0.07~0.13. 상대 매핑이라 평면 기울기는 이동량에 영향 없음 (기본 0.06은 READY가 수십 초 걸림)
+  flat_rms_ratio: 0.13
+  grip_hold: true          # 주먹을 쥐고 펴는 동안 팔 고정 + 재anchor (손바닥 PnP 튐 방지)
+  table_floor: {table_z: 0.75, clearance: 0.003, finger_box: [0.028, 0.077, -0.061, 0.015]}
+  grasp_guide: {table_z: 0.75, objects: [cube0, cube1, cube2], half_size: [0.025, 0.02, 0.02]}
+  rot_scale: 0.0           # 집게 방향 고정(60도 아래). 회전은 이후 따로 조정
+  camera_view:
+    enabled: true
+    keep_base: true        # 큐브/테이블과 맞도록 로봇 베이스를 옮기지 않음
+    table_z: 0.75
+    base_right_m: 0.0
+    base_body: right_base_link
+    view_mode: first_person
+    eye_back_m: 0.40
+    eye_left_m: 0.23       # 양팔 가운데
+    eye_up_m: 0.62
+    look_down_deg: 38.0
+  viewer: {azimuth: 0, elevation: -35, distance: 1.4, lookat: [0.35, 0.0, 0.85]}
