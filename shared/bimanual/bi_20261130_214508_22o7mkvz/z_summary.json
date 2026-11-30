@@ -1,0 +1,72 @@
+{
+  "unit": "mm",
+  "difference": "rgb - depth",
+  "point": "palm center",
+  "world": "T_control_camera table frame, z up",
+  "table_check": {
+    "frames": 5,
+    "depth_distance_mm": 528.8757582310849,
+    "board_distance_mm": 556.0061919577548,
+    "difference_mm": 27.130433726669935,
+    "ratio_board_over_depth": 1.0512983121355615,
+    "normal_angle_deg": 0.8613775224536235
+  },
+  "sides": {
+    "right": {
+      "camera": {
+        "rgb_frames": 547,
+        "depth_frames": 443,
+        "paired_frames": 443,
+        "rgb_mean": 438.6666436038263,
+        "depth_mean": 363.3448331716245,
+        "diff_mean": 75.32181043220183,
+        "diff_std": 18.664368207369957,
+        "diff_abs_median": 77.6780584081825,
+        "diff_rmse": 77.5998309751048,
+        "diff_abs_p95": 100.30253099472725,
+        "diff_abs_max": 116.35511621373104
+      },
+      "world": {
+        "rgb_frames": 547,
+        "depth_frames": 443,
+        "paired_frames": 443,
+        "rgb_mean": 154.0801388727285,
+        "depth_mean": 223.1711051276932,
+        "diff_mean": -69.09096625496474,
+        "diff_std": 17.565391024154717,
+        "diff_abs_median": 71.52225933114403,
+        "diff_rmse": 71.28888117985953,
+        "diff_abs_p95": 92.74584273230809,
+        "diff_abs_max": 115.73971444052816
+      }
+    },
+    "left": {
+      "camera": {
+        "rgb_frames": 551,
+        "depth_frames": 542,
+        "paired_frames": 542,
+        "rgb_mean": 455.5530921090224,
+        "depth_mean": 411.3575397930754,
+        "diff_mean": 44.19555231594699,
+        "diff_std": 12.51625834574964,
+        "diff_abs_median": 44.88554464063321,
+        "diff_rmse": 45.93368663071967,
+        "diff_abs_p95": 59.41998347388931,
+        "diff_abs_max": 75.26512595479966
+      },
+      "world": {
+        "rgb_frames": 551,
+        "depth_frames": 542,
+        "paired_frames": 542,
+        "rgb_mean": 139.1959776004036,
+        "depth_mean": 179.7495383618117,
+        "diff_mean": -40.55356076140807,
+        "diff_std": 11.69995642079064,
+        "diff_abs_median": 41.41735034434519,
+        "diff_rmse": 42.207585463724605,
+        "diff_abs_p95": 54.59513014110043,
+        "diff_abs_max": 74.39609261971506
+      }
+    }
+  }
+}

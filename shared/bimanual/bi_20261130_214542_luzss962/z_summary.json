@@ -1,0 +1,65 @@
+{
+  "unit": "mm",
+  "difference": "rgb - depth",
+  "point": "palm center",
+  "world": "T_control_camera table frame, z up",
+  "table_check": null,
+  "sides": {
+    "right": {
+      "camera": {
+        "rgb_frames": 1062,
+        "depth_frames": 1029,
+        "paired_frames": 1029,
+        "rgb_mean": 444.52336133838804,
+        "depth_mean": 374.2621292296661,
+        "diff_mean": 70.26123210872194,
+        "diff_std": 20.231323461221862,
+        "diff_abs_median": 75.5375696241071,
+        "diff_rmse": 73.11598447964907,
+        "diff_abs_p95": 96.51289064649188,
+        "diff_abs_max": 133.2879868571299
+      },
+      "world": {
+        "rgb_frames": 1062,
+        "depth_frames": 1029,
+        "paired_frames": 1029,
+        "rgb_mean": 154.95499339770424,
+        "depth_mean": 218.36032128064187,
+        "diff_mean": -63.40532788293764,
+        "diff_std": 18.679068628432383,
+        "diff_abs_median": 68.63614808736381,
+        "diff_rmse": 66.09949476938925,
+        "diff_abs_p95": 87.75041443649678,
+        "diff_abs_max": 111.84291814332829
+      }
+    },
+    "left": {
+      "camera": {
+        "rgb_frames": 1191,
+        "depth_frames": 1050,
+        "paired_frames": 1050,
+        "rgb_mean": 448.018875858924,
+        "depth_mean": 400.5138109958766,
+        "diff_mean": 47.50506486304734,
+        "diff_std": 17.50965005654799,
+        "diff_abs_median": 44.8842716388923,
+        "diff_rmse": 50.62923101080151,
+        "diff_abs_p95": 90.84116018022307,
+        "diff_abs_max": 120.1130309477316
+      },
+      "world": {
+        "rgb_frames": 1191,
+        "depth_frames": 1050,
+        "paired_frames": 1050,
+        "rgb_mean": 144.10171796107366,
+        "depth_mean": 188.19301306370917,
+        "diff_mean": -44.09129510263556,
+        "diff_std": 16.824266896020553,
+        "diff_abs_median": 41.335760895153186,
+        "diff_rmse": 47.192141935032225,
+        "diff_abs_p95": 86.21104039837208,
+        "diff_abs_max": 112.92908511040656
+      }
+    }
+  }
+}
