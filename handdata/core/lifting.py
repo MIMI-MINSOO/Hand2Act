@@ -111,13 +111,14 @@ class PalmLifter:
     def __init__(self, model: HandModel, intr: Intrinsics, pnp_method: str = "ippe",
                  refine_lm: bool = True, finger_method: str = "umeyama",
                  max_reproj_px: float = 6.0, prev_max_gap_sec: float = 0.2,
-                 flip_err_ratio: float = 3.0):
+                 flip_err_ratio: float = 3.0, flip_vote: bool = False):
         self.model, self.intr = model, intr
         self.pnp_method, self.refine_lm = pnp_method, refine_lm
         self.finger_method = finger_method
         self.max_reproj_px = max_reproj_px
         self.prev_max_gap = prev_max_gap_sec
         self.flip_err_ratio = flip_err_ratio
+        self.flip_vote = flip_vote
         self._bones = model.bone_lengths
         self.reset()
 
@@ -125,10 +126,11 @@ class PalmLifter:
     def from_config(cls, cfg, model, intr):
         L = cfg.lifting
         return cls(model, intr, L.pnp_method, L.refine_lm, L.finger_method, L.max_reproj_px,
-                   L.prev_max_gap_sec, L.get("flip_err_ratio", 3.0))
+                   L.prev_max_gap_sec, L.get("flip_err_ratio", 3.0), L.get("flip_vote", False))
 
     def reset(self) -> None:
         self._prev_T, self._prev_t = None, -np.inf
+        self._vote = 0.0
 
     # ------------------------------------------------------------ 손바닥
     def solve_palm(self, uv5: np.ndarray, t: float, normal_hint=None):
@@ -152,6 +154,8 @@ class PalmLifter:
         i, choice = select_solution([T[:3, :3] for T in Ts_front], errs_front,
                                     self._prev_T[:3, :3] if has_prev else None,
                                     normal_hint, self.flip_err_ratio)
+        if self.flip_vote and len(Ts_front) == 2:
+            i, choice = self._vote_flip(i, choice, errs_front, has_prev)
         T = Ts_front[i]
         if self.refine_lm:
             rvec, tvec = rvec_tvec_from_T(T)
@@ -164,6 +168,19 @@ class PalmLifter:
         proj = self.intr.project(apply_T(T, obj))
         err = float(np.sqrt(np.mean(np.sum((proj - img) ** 2, axis=1))))
         return T, err, choice, len(Ts_front)
+
+    def _vote_flip(self, i, choice, errs, has_prev):
+        """선택(opt-in): 틀린 해에 고정되는 것 방지. 처음엔 재투영 작은 해, 이후엔 오차 로그비를 누적해
+        다른 해가 계속 더 잘 맞으면 전환 (한 프레임 노이즈로는 바뀌지 않음)."""
+        if not has_prev:
+            self._vote = 0.0
+            return int(np.argmin(errs)), "reproj"
+        e = np.log(np.maximum(errs, 0.05))
+        self._vote = 0.85 * self._vote + float(e[i] - e[1 - i])
+        if self._vote > 1.5:
+            self._vote = 0.0
+            return 1 - i, "vote"
+        return i, choice
 
     # ------------------------------------------------------------ 전체
     def lift(self, det: HandDetection, t: float) -> LiftResult | None:

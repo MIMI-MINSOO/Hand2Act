@@ -127,6 +127,21 @@ lifting responds at once; `grasp_guide` draws a drop line, green when an object 
 between the fingers. Replay steps physics by recorded intervals. Preview keys use
 `waitKeyEx` + `normalize_key` so Korean jamo do not alias to digits.
 
+`apps/bimanual_realsense.py` is a separate two-hand app; the single-hand path is
+unchanged. `HandAssociator` keeps sides by palm position, needs five equal labels for a
+lone start and corrects a track whose label keeps disagreeing. Each `HandChannel` owns
+PnP, palm reference, gesture, hold and anchor, and only the affected arm pauses on loss.
+Overlapping palm boxes hold both arms. A palm at the image border
+holds its arm, and `teleop.max_speed` caps the target speed. Wrist rotation follows yaw only (`rot_mode`,
+`max_rot_speed_deg`) and is locked while closed (`rot_lock_closed`), because fist palm
+rotation is unreliable; `steady_palm` re-solves the translation from a smoothed palm rotation and skips frames whose
+landmarks do not fit (state `reject`); `flip_vote` is off (no benefit on real bimanual sessions); opt-in `ik.position_first_weight` re-solves with a low orientation
+weight when position error exceeds 5 mm, because PiPER joint5 stops at +-70 deg. `ThumbPause` (straight fingers, thumb tip lateral
+distance/hand length <=.35, resume >=.42, 0.20 s) clutches one arm and its gripper. The
+palm reference comes from the hand model (`set_reference`), without plane calibration. `lifting.flip_vote` (opt-in) accumulates the IPPE
+reprojection log-ratio to leave a wrong planar solution. `load_control_frame(...,
+same_profile=False)` reuses a table frame across resolutions of the same camera.
+
 The optional palm-fist method establishes `T_hand_plane` from the median of 15
 valid flat/open 21-landmark samples in the metric palm frame. SVD fits the full
 plane; normal sign follows the palm reference, the longitudinal axis follows

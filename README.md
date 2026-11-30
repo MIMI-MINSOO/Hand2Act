@@ -174,6 +174,25 @@ sudo env PYTHONPATH="$H2A_SDK" .venv/bin/mjpython -m handdata.apps.mono_realsens
 테이블에 눌리지 않게 제한됩니다(`table_floor`). 바닥 안내선이 초록이면 큐브가 집게 사이에 있습니다.
 집게 방향은 고정(`rot_scale=0`)이며 `assets/piper`는 `origin/feat/mono-palm-pnp` 2dcef7b에서 가져왔습니다(MIT).
 
+**자동 보고서:** `--record`로 촬영을 끝내면 백그라운드에서 세션 폴더의 `report/`에 `motion.mp4`(RGB | MuJoCo),
+`report.html`(RGB/depth의 카메라 z·월드 z 표와 그래프), `z_frames.csv`, `z_summary.json`을 만듭니다(한 손·양손 공통,
+depth 비교는 `--record-depth` 필요, 끄기 `--no-report`). 다시 만들기: `python -m handdata.apps.session_report <세션>`.
+
+양손 → PiPER 양팔(물리 시뮬레이션, 848×480, 스케일 1.5):
+
+```sh
+sudo env PYTHONPATH="$H2A_SDK" .venv/bin/mjpython -m handdata.apps.bimanual_realsense \
+  --serial 816612060658 \
+  --hand-model results/mono_d415_replays/mono_20261130_155646_atnu9ip9/hand_model.json \
+  --control-frame results/d415_table_frame_20261130_7o6kg22r/control_frame.json \
+  --record --record-depth
+```
+
+Space 시작/정지, `R` 리셋, `[` `]` 위치 스케일 ±0.25, `,` `.` 손목 회전 스케일 ±0.25(0 = 고정, 기본 1.0), `Y` yaw만/전체 회전 전환(기본 yaw), `q` 종료. 주먹은 손등이 카메라를 향하게 쥐세요(엄지 쪽을 위로 세우면 너클이 가려 튑니다).
+쥔 동안에는 집게 방향이 고정됩니다. 화면에 `GRASP`가 뜨면 큐브가 집게 사이에 있습니다. **손가락을 편 채 엄지를 손바닥 아래로 숨기면 그 팔만 정지**, 엄지를 내밀면 멈춘 자리에서 재개합니다(정지 중 손을 옮겨도 됨).
+한 손이 사라지면 그 팔만 멈추고 다시 보이면 이어집니다. 주먹 중에는 엄지로 정지할 수 없으니 잡은 채 쉬려면 손을 화면 밖으로 뺍니다.
+왼손 모델은 오른손을 좌우 반전해 씁니다(`--hand-model-left`로 교체). 848×480이 안 되면 `--width 640`.
+
 처음 손을 펴서 평면 기준을 잡고 `READY`에서 Space로 시작합니다. 창의 숫자 키로
 관측 구간을 표시합니다: `1` 편 손 정지, `2` 위치 이동, `3` 회전, `4` 주먹 정지,
 `5` 펴기/쥐기 반복, `0` 자유 움직임. 정지 구간은 각각 3초 이상 유지합니다.

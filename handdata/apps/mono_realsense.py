@@ -31,6 +31,7 @@ from ..pipeline import HIGH_REPROJ, NO_HAND, PNP_FAIL, FrameProcessor
 from ..robot.palm_fist import GripHold, PalmFistController
 from ..viz import draw_frame, put_lines
 from .camera_preview import CameraPreview, normalize_key
+from .session_report import start_report
 from .sim_camera_view import view_aligned_control_rotation
 from .teleop import SimScene
 
@@ -40,12 +41,13 @@ def _distribution(values):
             if values else None)
 
 
-def load_control_frame(path, serial, intr):
+def load_control_frame(path, serial, intr, *, same_profile=True):
+    """same_profile=False: 같은 카메라의 다른 해상도. 카메라 pose 는 해상도와 무관하므로 시리얼만 확인."""
     data = json.loads(Path(path).read_text(encoding="utf-8"))
-    if (str(data["serial"]) != str(serial) or
+    if (str(data["serial"]) != str(serial) or same_profile and
             (int(data["width"]), int(data["height"])) != (intr.width, intr.height)):
         raise ValueError("control-frame serial/profile does not match the RGB source")
-    if not np.allclose(np.asarray(data["intrinsics_K"]), intr.K, atol=1e-8, rtol=1e-8):
+    if same_profile and not np.allclose(np.asarray(data["intrinsics_K"]), intr.K, atol=1e-8, rtol=1e-8):
         raise ValueError("control-frame factory K does not match the active RGB profile")
     T = np.asarray(data["T_control_camera"], float)
     if (T.shape != (4, 4) or not np.isfinite(T).all() or
@@ -136,6 +138,7 @@ def main(argv=None):
     p.add_argument("--record", action="store_true", help="save processed input RGB PNGs as well as poses/timing")
     p.add_argument("--record-depth", action="store_true",
                    help="also save raw Z16 depth for offline evaluation; never used for control")
+    p.add_argument("--no-report", action="store_true", help="skip the automatic video/z report after recording")
     p.add_argument("--out", default="data/mono_d415")
     a = p.parse_args(argv)
     # mjpython and OpenCV HighGUI each need their own macOS main GUI thread.
@@ -467,6 +470,8 @@ def main(argv=None):
         if show_camera_window:
             cv2.destroyAllWindows()
         print(json.dumps(session["summary"], indent=2), flush=True)
+        if a.record and not a.replay and not a.no_report and not a.probe_only and rows:
+            start_report(run, owner)
     return run
 
 

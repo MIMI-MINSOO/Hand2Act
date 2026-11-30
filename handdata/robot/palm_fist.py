@@ -13,7 +13,8 @@ from pathlib import Path
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from ..core.geometry import make_T, parse_axes
+from ..core.filters import QuatOneEuro
+from ..core.geometry import R_from_quat, make_T, parse_axes, quat_from_R
 from ..core.landmarks import PALM
 
 
@@ -42,19 +43,22 @@ CLOSE_MIN_THUMB_FOLD = .45      # rejects an extended thumb (thumb-up / C-shape)
 
 
 class FistGesture:
-    def __init__(self, dwell_sec=.10):
+    def __init__(self, dwell_sec=.10, close_mean=None, open_mean=None, min_finger=None, thumb_fold=None):
         self.closed, self.pending, self.since = False, None, None
         self.dwell_sec = dwell_sec
+        pick = lambda value, default: default if value is None else float(value)
+        self.close_mean, self.open_mean = pick(close_mean, CLOSE_MEAN), pick(open_mean, OPEN_MEAN)
+        self.min_finger, self.thumb_fold = pick(min_finger, CLOSE_MIN_FINGER), pick(thumb_fold, CLOSE_MIN_THUMB_FOLD)
 
     def update(self, t, curls):
         """curls: four fingers, optionally followed by the thumb fold score."""
         fingers, thumb = np.asarray(curls[:4]), curls[4:]
         mean = fingers.mean()
-        if (mean >= CLOSE_MEAN and fingers.min() >= CLOSE_MIN_FINGER
-                and np.all(np.asarray(thumb) >= CLOSE_MIN_THUMB_FOLD)):
+        if (mean >= self.close_mean and fingers.min() >= self.min_finger
+                and np.all(np.asarray(thumb) >= self.thumb_fold)):
             desired = True
         else:
-            desired = False if mean <= OPEN_MEAN else None
+            desired = False if mean <= self.open_mean else None
         if desired is None or desired == self.closed:
             self.pending = self.since = None
         else:
@@ -93,6 +97,83 @@ class GripHold:
         return t < self.settle_until or (moving and t - self.since <= self.max_hold_sec)
 
 
+class ThumbPause:
+    """Straight fingers + thumb tucked under the palm = paused; thumb out = active.
+
+    Only a straight hand can change the state: in a fist the thumb is hidden anyway.
+    """
+
+    def __init__(self, tuck=.35, out=.42, straight=.20, dwell_sec=.20):
+        self.tuck, self.out, self.straight, self.dwell_sec = tuck, out, straight, dwell_sec
+        self.reset()
+
+    def reset(self):
+        self.paused, self.since, self.paused_at = False, None, -np.inf
+
+    def update(self, t, max_curl, lateral, gripper):
+        """-> True while the arm must not move (also during the confirm dwell)."""
+        if self.paused and gripper < .5 and t - self.paused_at < .6:
+            self.paused, self.since = False, None          # it was the start of a grasp
+        straight = max_curl <= self.straight
+        want = straight and (lateral >= self.out if self.paused else lateral <= self.tuck)
+        if not want:
+            self.since = None
+        elif self.since is None:
+            self.since = t
+        tucking = want and not self.paused
+        if want and t - self.since >= self.dwell_sec:
+            self.paused, self.since = not self.paused, None
+            if self.paused:
+                self.paused_at = t
+        return self.paused or tucking
+
+
+class SteadyPalm:
+    """Position from a smoothed palm rotation.
+
+    Five-point planar PnP couples tilt and distance: a few wrong pixels (typically a fist
+    rotated thumb-up, whose knuckles hide each other) tilt the palm and throw the depth by
+    centimetres. Smooth the rotation first, then solve only the translation. A frame whose
+    landmarks do not fit the smoothed rotation is rejected (None), up to max_reject in a row.
+    """
+
+    def __init__(self, palm, open_cutoff=1.0, closed_cutoff=.3, gate=.15, max_reject=8, max_gap_sec=.4):
+        self.palm, self.gate = np.asarray(palm, float), float(gate)
+        self.size = np.linalg.norm(self.palm[2] - self.palm[0])          # wrist - middle knuckle
+        self.open_cutoff, self.closed_cutoff = float(open_cutoff), float(closed_cutoff)
+        self.max_reject, self.max_gap_sec = max_reject, max_gap_sec
+        self.filt = QuatOneEuro(open_cutoff)
+        self.reset()
+
+    def reset(self):
+        self.filt.reset()
+        self.last_t, self.rejects, self.residual = None, 0, np.nan
+
+    def update(self, t, T_camera_hand, xy, gripper):
+        """xy: normalized palm landmarks (pixel / f). -> T_camera_palm (rotation smoothed) or None."""
+        if self.last_t is not None and t - self.last_t > self.max_gap_sec:
+            self.reset()
+        self.filt.min_cutoff = self.closed_cutoff if gripper < .5 else self.open_cutoff
+        dt = 0. if self.last_t is None else t - self.last_t
+        self.last_t = t
+        R = R_from_quat(self.filt(quat_from_R(T_camera_hand[:3, :3]), dt))
+        X, A, b = self.palm @ R.T, np.zeros((2 * len(xy), 3)), np.zeros(2 * len(xy))
+        A[::2, 0], A[::2, 2], A[1::2, 1], A[1::2, 2] = 1., -xy[:, 0], 1., -xy[:, 1]
+        b[::2], b[1::2] = xy[:, 0] * X[:, 2] - X[:, 0], xy[:, 1] * X[:, 2] - X[:, 1]
+        p = np.linalg.lstsq(A, b, rcond=None)[0]
+        Y = X + p
+        bad = bool(np.any(Y[:, 2] <= 0))
+        if not bad:
+            error = np.sqrt(np.mean(np.sum((Y[:, :2] / Y[:, 2:] - xy) ** 2, axis=1)))
+            self.residual = float(error * p[2] / self.size)             # fraction of the hand length
+            bad = self.residual > self.gate
+        if bad and self.rejects < self.max_reject:
+            self.rejects += 1
+            return None
+        self.rejects = 0
+        return None if np.any(Y[:, 2] <= 0) else make_T(R, p + R @ self.palm.mean(0))
+
+
 @dataclass
 class PalmFistResult:
     T_camera_ee: np.ndarray
@@ -101,13 +182,14 @@ class PalmFistResult:
 
 
 class PalmFistController:
-    def __init__(self, retarget_cfg, calibration_frames=15, flat_rms_ratio=.06):
+    def __init__(self, retarget_cfg, calibration_frames=15, flat_rms_ratio=.06, fist=None):
         self.flat_rms_ratio = float(flat_rms_ratio)
         self.required = calibration_frames
         self.samples = []
         self.T_hand_plane = None
         self.plane_rms_m = None
-        self.gesture = FistGesture()
+        self.gesture = FistGesture(**(fist or {}))
+        self.max_curl = self.thumb_lateral = np.nan
         self.fist_score = np.nan
         self.axes = (parse_axes(retarget_cfg.tool_axes_in_palm)
                      @ Rotation.from_euler("xyz", retarget_cfg.extra_rpy_deg, degrees=True).as_matrix())
@@ -118,6 +200,15 @@ class PalmFistController:
         if self.T_hand_plane is None:
             return f"OPEN FLAT HAND: {len(self.samples)}/{self.required}"
         return "FIST: CLOSED" if self.gesture.closed else "FIST: OPEN"
+
+    def set_reference(self, model):
+        """Palm center/axes from the hand model: no open-hand calibration needed.
+
+        Relative teleop is unaffected by a constant frame offset, so the fitted plane
+        only adds start-up delay there.
+        """
+        self.T_hand_plane = make_T(np.eye(3), model.palm.mean(0))
+        self.plane_rms_m = None
 
     def missing(self):
         self.gesture.pending = self.gesture.since = None
@@ -139,6 +230,10 @@ class PalmFistController:
         gesture_curls = np.r_[curls, thumb_fold]
         self.fist_score = float(np.mean(curls))     # 손가락 4개 평균 굽힘 (판정 기준값)
         g = self.gesture.update(t, gesture_curls)
+        # 엄지 끝이 손바닥에서 엄지쪽으로 나온 거리 / 손길이 (좌우 손 공통, 검지 쪽 = +)
+        local = (p - T_camera_hand[:3, 3]) @ T_camera_hand[:3, :3]
+        self.max_curl = float(curls.max())
+        self.thumb_lateral = float(local[4, 1] * np.sign(local[5, 1]) / max(scale, 1e-9))
         if self.T_hand_plane is None:
             local = (p - T_camera_hand[:3, 3]) @ T_camera_hand[:3, :3]
             centered = local - local.mean(0)

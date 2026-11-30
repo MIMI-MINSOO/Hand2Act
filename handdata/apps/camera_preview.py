@@ -8,7 +8,8 @@ from queue import Empty, Full
 
 # Korean IME jamo on the same physical keys. cv2.waitKey() keeps only the low byte,
 # which would turn U+3131 into "1", so read waitKeyEx() and normalize here.
-_JAMO = {0x3131: "r", 0x3132: "r", 0x1100: "r", 0x3142: "q", 0x3143: "q", 0x1107: "q"}
+_JAMO = {0x3131: "r", 0x3132: "r", 0x1100: "r", 0x3142: "q", 0x3143: "q", 0x1107: "q",
+         0x315B: "y", 0x116D: "y"}
 
 
 def normalize_key(code):
