@@ -1,0 +1,37 @@
+{
+  "K": [
+    [
+      619.1566162109375,
+      0.0,
+      314.8959045410156
+    ],
+    [
+      0.0,
+      619.3106079101562,
+      233.60494995117188
+    ],
+    [
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "dist": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+  ],
+  "width": 640,
+  "height": 480,
+  "rms": NaN,
+  "meta": {
+    "source": "realsense_factory_color",
+    "serial": "D415",
+    "fps": 30,
+    "realsense_distortion_model": "distortion.inverse_brown_conrady",
+    "opencv_distortion_model": "none",
+    "distortion_conversion": "zero_coefficients_equivalent_to_none"
+  }
+}

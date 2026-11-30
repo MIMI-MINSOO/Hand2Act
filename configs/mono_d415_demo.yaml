@@ -1,0 +1,22 @@
+# D415 RGB -> existing monocular PnP/retarget -> included demo arm (simulation).
+# No robot driver or stereo calibration is used. Serial stays a CLI/local value.
+extends: default.yaml
+
+arms:
+  right:
+    joints: [j1, j2, j3, j4, j5, j6]
+    ee_site: tcp
+    home_q: [0.0, 0.55, 0.85, 0.0, 0.75, 0.0]
+    gripper_joints: [finger_left, finger_right]
+
+teleop:
+  # Relative overhead-camera mapping: approaching the camera (-z_cam) raises +z_sim.
+  # In-plane axes are a demo convention, not measured robot-base calibration.
+  cam_axes_in_base: [y, x, -z]
+  pos_scale: 0.5
+  rot_scale: 1.0
+  hold_sec: 0.4
+  max_jump_deg: 45
+  max_jump_m: 0.08
+  max_reject: 6
+  viewer: {azimuth: 135, elevation: -25, distance: 1.5, lookat: [0.25, 0.0, 0.35]}
