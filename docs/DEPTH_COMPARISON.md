@@ -19,19 +19,14 @@ Windows는 `.venv/bin/python` 대신 `.venv\Scripts\python`을 씁니다.
 
 | 구분 | 위치 | 내용 | 할 수 있는 것 |
 |---|---|---|---|
-| 수치 묶음 | `shared/depth_eval/<세션>/` (Git) | 자세·설정·손 주변 depth 조각. 사진 없음 | 오차 분석 전체, RGB 칸이 검은 영상 |
-| 원본 세션 | 녹화한 사람에게 별도로 받아 `data/mono_d415/<세션>/`에 둠 | RGB PNG + raw depth PNG | RGB가 들어간 영상, depth 재추출 |
+| 세션 전체 | `shared/depth_eval/<세션>/` (Git, 약 326 MB) | 자세·설정, depth 조각, RGB PNG(`rgb/`), raw depth PNG(`depth/`) | 오차 분석, RGB가 들어간 영상, depth 재추출 |
 
-원본은 약 1 GB 이상이고 저장소가 공개라 Git에 올리지 않습니다.
+depth를 처음부터 다시 추출하려면 폴더를 복사한 뒤 복사본의 `depth_patches.npz`를 지우고 `extract`를 실행합니다.
 
 ## 3. 실행
 
 ```sh
-# 수치 묶음으로 오차 분석 (RGB 칸이 검은 영상은 --video)
 .venv/bin/python -m handdata.apps.depth_compare compare shared/depth_eval/<세션> --video
-
-# 원본 세션으로 RGB 포함 영상 + 오차 분석 (처음 한 번 depth 추출, 몇 분)
-.venv/bin/python -m handdata.apps.depth_compare compare data/mono_d415/<세션> --video
 ```
 
 결과는 `results/depth_compare/compare_<시각>_*/`에 새로 만들어지고 기존 결과를 덮어쓰지 않습니다.
