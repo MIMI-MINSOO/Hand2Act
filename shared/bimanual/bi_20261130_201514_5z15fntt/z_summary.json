@@ -1,0 +1,72 @@
+{
+  "unit": "mm",
+  "difference": "rgb - depth",
+  "point": "palm center",
+  "world": "T_control_camera table frame, z up",
+  "table_check": {
+    "frames": 5,
+    "depth_distance_mm": 528.5788342798601,
+    "board_distance_mm": 556.0061919577548,
+    "difference_mm": 27.427357677894747,
+    "ratio_board_over_depth": 1.0518888686022814,
+    "normal_angle_deg": 0.8484957616397686
+  },
+  "sides": {
+    "right": {
+      "camera": {
+        "rgb_frames": 991,
+        "depth_frames": 902,
+        "paired_frames": 902,
+        "rgb_mean": 443.2999269314865,
+        "depth_mean": 367.9934569891955,
+        "diff_mean": 75.30646994229097,
+        "diff_std": 23.54579969277148,
+        "diff_abs_median": 75.6462965169533,
+        "diff_rmse": 78.90164192424193,
+        "diff_abs_p95": 109.7431558453992,
+        "diff_abs_max": 158.96346360570908
+      },
+      "world": {
+        "rgb_frames": 991,
+        "depth_frames": 902,
+        "paired_frames": 902,
+        "rgb_mean": 119.38357536128024,
+        "depth_mean": 193.57577905787213,
+        "diff_mean": -74.19220369659187,
+        "diff_std": 24.171192676908532,
+        "diff_abs_median": 73.09619016198964,
+        "diff_rmse": 78.03031234578532,
+        "diff_abs_p95": 110.09326186008838,
+        "diff_abs_max": 164.7683886456746
+      }
+    },
+    "left": {
+      "camera": {
+        "rgb_frames": 1414,
+        "depth_frames": 1233,
+        "paired_frames": 1233,
+        "rgb_mean": 418.221669184005,
+        "depth_mean": 367.6444213442708,
+        "diff_mean": 50.577247839734135,
+        "diff_std": 26.135302583000286,
+        "diff_abs_median": 58.29069802561048,
+        "diff_rmse": 56.9307653219845,
+        "diff_abs_p95": 83.73301918338872,
+        "diff_abs_max": 149.59907993353534
+      },
+      "world": {
+        "rgb_frames": 1414,
+        "depth_frames": 1233,
+        "paired_frames": 1233,
+        "rgb_mean": 138.30390010813687,
+        "depth_mean": 188.7890095899832,
+        "diff_mean": -50.48510948184635,
+        "diff_std": 26.698215215777925,
+        "diff_abs_median": 58.03272098681677,
+        "diff_rmse": 57.10990260105516,
+        "diff_abs_p95": 84.67901551762992,
+        "diff_abs_max": 153.0132893499464
+      }
+    }
+  }
+}
