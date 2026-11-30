@@ -1,0 +1,65 @@
+{
+  "unit": "mm",
+  "difference": "rgb - depth",
+  "point": "palm center",
+  "world": "T_control_camera table frame, z up",
+  "table_check": null,
+  "sides": {
+    "right": {
+      "camera": {
+        "rgb_frames": 720,
+        "depth_frames": 449,
+        "paired_frames": 449,
+        "rgb_mean": 454.3421597226849,
+        "depth_mean": 410.26276120443157,
+        "diff_mean": 44.079398518253335,
+        "diff_std": 52.855960121236194,
+        "diff_abs_median": 44.17309503586716,
+        "diff_rmse": 68.82402119949622,
+        "diff_abs_p95": 142.02058065563565,
+        "diff_abs_max": 176.98732720694153
+      },
+      "world": {
+        "rgb_frames": 720,
+        "depth_frames": 449,
+        "paired_frames": 449,
+        "rgb_mean": 139.83720207572273,
+        "depth_mean": 183.257312203571,
+        "diff_mean": -43.42011012784823,
+        "diff_std": 53.783091364326324,
+        "diff_abs_median": 39.066991555526016,
+        "diff_rmse": 69.12254972306752,
+        "diff_abs_p95": 140.1999754779923,
+        "diff_abs_max": 186.5420522624422
+      }
+    },
+    "left": {
+      "camera": {
+        "rgb_frames": 736,
+        "depth_frames": 559,
+        "paired_frames": 559,
+        "rgb_mean": 456.7493259817242,
+        "depth_mean": 406.30303880474645,
+        "diff_mean": 50.446287176977734,
+        "diff_std": 45.31209752795883,
+        "diff_abs_median": 68.32475542260465,
+        "diff_rmse": 67.80865779769837,
+        "diff_abs_p95": 111.54338191801142,
+        "diff_abs_max": 134.8365171463393
+      },
+      "world": {
+        "rgb_frames": 736,
+        "depth_frames": 559,
+        "paired_frames": 559,
+        "rgb_mean": 131.74685367238098,
+        "depth_mean": 181.36871338527763,
+        "diff_mean": -49.62185971289665,
+        "diff_std": 46.50619281415801,
+        "diff_abs_median": 67.77929187163863,
+        "diff_rmse": 68.00849161269524,
+        "diff_abs_p95": 114.97379595492326,
+        "diff_abs_max": 137.48748377024918
+      }
+    }
+  }
+}
