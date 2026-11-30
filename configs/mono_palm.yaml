@@ -1,0 +1,61 @@
+# 카메라 1대(고정) + 손바닥 템플릿 + PnP 파이프라인 설정. default.yaml 위에 필요한 항목만 추가.
+#   길이 단위: 이 파일의 *_mm 은 mm. 내부 계산도 mm, 로봇/MuJoCo 출력에서만 m.
+#   T_a_b = b 좌표계를 a 에서 표현한 4x4 (p_a = T_a_b p_b)
+extends: default.yaml
+
+hand:
+  side: right
+  # MediaPipe handedness 를 뒤집지 않음. mediapipe 1.2.3 은 거울상이 아닌 영상에서 이미 실제 손을 알려줌
+  # (실제 오른손 영상에서 확인). 기존 기본값 false 는 라벨을 뒤집어 오른손을 왼손으로 봄
+  input_mirrored: true
+
+# 월드 좌표계 = 책상 위 보드. 원점: 화면 왼쪽 위에 가까운 바깥 내부코너, x: cols 방향, y: rows 방향,
+# z = x × y → 카메라에서 멀어지는 쪽(책상 속)
+world_board:
+  type: chessboard          # chessboard | charuco (charuco 는 board: 항목의 ChArUco 사양을 사용)
+  cols: 9                   # 내부 코너 수 (칸 수 - 1). cols != rows 여야 방향이 정해짐
+  rows: 6
+  square_mm: 25.0           # 인쇄 후 자로 실측한 값으로 수정 (모든 길이의 기준)
+
+mono:
+  paths:
+    intrinsics: calib/mono_intrinsics.json
+    extrinsics: calib/mono_extrinsics.json
+    template: calib/hand_template.json
+
+  template:
+    plane_offset_mm: 0.0    # 책상 면 ~ 관절 중심 높이. 0 = 순수 homography(z=0). >0 이면 시차 보정
+
+  pnp:
+    method: iterative       # iterative(이전 pose 를 초기값으로) | ippe(후보 2개 중 선택) | ransac(이상점 제거 후 ippe)
+    # ippe/ransac 후보 선택: auto(재투영 차이→이전 회전→MediaPipe 법선) | prev(이전 회전) | reproj
+    #                        | track(재투영 + 등속 예측 + MediaPipe 법선을 누적해 두 후보를 함께 추적)
+    selection: auto
+    refine_lm: true
+    ransac_px: 4.0
+    max_reproj_px: 8.0      # 손바닥 5점 RMS. 넘으면 invalid
+    depth_range_mm: [150, 1500]   # 카메라~손목 깊이가 이 밖이면 오검출로 보고 invalid
+    prev_max_gap_sec: 0.3   # 이보다 오래 유효 프레임이 없으면 이전 pose 를 쓰지 않음
+
+  smoothing:
+    type: one_euro          # none | ema | one_euro (one_euro 파라미터는 filter_live, 위치는 m 단위 기준)
+    ema_alpha: 0.4          # 1 = 필터 없음, 작을수록 강함
+    reset_gap_sec: 0.5
+
+  gripper:
+    method: pinch3d         # ratio2d(방법 A: |p4-p8|/|p0-p9|) | pinch3d(방법 B: 손바닥 깊이로 역투영한 mm 거리)
+    ratio2d: {closed: 0.15, open: 1.0}
+    pinch3d: {closed: 20.0, open: 100.0}   # [mm]
+
+  ee:
+    mode: absolute          # absolute | relative
+    # 보드(월드)의 로봇 base 기준 pose. 책상에 눕힌 보드의 z(아래)를 base z(위)로 뒤집는 것이 기본
+    T_base_world: {xyz_mm: [400, 100, 0], rpy_deg: [180, 0, 0]}
+    # EE(tool)의 손 좌표계 기준 pose. 기본: tool x=손 y, tool y(닫힘)=손 z, tool z(접근)=손 x
+    T_hand_EE: {xyz_mm: [90, 0, 0], axes: [y, z, x], rpy_deg: [0, 0, 0]}
+    # relative 모드의 시작 EE pose: T_EE(t) = T_EE(0) inv(T_hand(0)) T_hand(t)
+    T_EE0: {xyz_mm: [450, 0, 350], rpy_deg: [180, 0, 0]}
+
+replay:
+  mjcf: assets/demo_arm.xml
+  body: target              # mocap body 이름
