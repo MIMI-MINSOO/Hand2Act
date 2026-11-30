@@ -1,4 +1,6 @@
-"""WeGo NERO 양팔 MuJoCo 장면 생성: AgileX 공식 MuJoCo 팔 모델 + WeGo CAD(STL)의 배치·받침.
+"""(선택) 저장소의 nero_dual.xml 은 build_nero_scene.py 로 만듦. 이 스크립트는 원본 CAD 가 있을 때만 사용.
+
+WeGo NERO 양팔 MuJoCo 장면 생성: AgileX 공식 MuJoCo 팔 모델 + WeGo CAD(STL)의 배치·받침.
 
     python scripts/build_wego_dual.py \
         --nero-dir ../agx_arm_sim/mujoco/agilex_arm/agilex_nero \
@@ -10,7 +12,7 @@
 출력 (assets/nero/, 외부 파일에서 생성되므로 git 제외 — .gitignore 참고)
 - agilex_nero/          공식 모델 사본 (nero.xml + 사용 메쉬)
 - wego_mount_*.stl      STL에서 팔이 아닌 부품(받침 블록·기둥·상판·브래킷)만 모은 고정 메쉬 [m, world]
-- nero_dual.xml         양팔 장면 (테이블, 큐브, 머리 카메라, 양팔 TCP site)
+- nero_wego.xml         양팔 장면 (테이블, 큐브, 머리 카메라, 양팔 TCP site)
 - wego_fit.json         팔 정합 결과 (베이스 pose, 관절각, 잔차)
 
 처리
@@ -430,13 +432,13 @@ def main():
     add_home_key(scene)
     m = scene.compile()
     xml = scene.to_xml()
-    (OUT / "nero_dual.xml").write_text(xml, encoding="utf-8")
-    m2 = mujoco.MjModel.from_xml_path(str(OUT / "nero_dual.xml"))
+    (OUT / "nero_wego.xml").write_text(xml, encoding="utf-8")
+    m2 = mujoco.MjModel.from_xml_path(str(OUT / "nero_wego.xml"))
     assert m2.nq == m.nq and m2.nu == m.nu
     info = {"source_stl": Path(a.wego_stl).name, "table_top": TABLE_TOP, "mount_lift": lift,
             "tcp_from_link7_x": tip - 0.015, "head_camera_pos_rel_mount": head_pos, "arms": fits}
     (OUT / "wego_fit.json").write_text(json.dumps(info, indent=2, ensure_ascii=False), encoding="utf-8")
-    print(f"assets/nero/nero_dual.xml: nq={m2.nq} nu={m2.nu} neq={m2.neq} "
+    print(f"assets/nero/nero_wego.xml: nq={m2.nq} nu={m2.nu} neq={m2.neq} "
           f"actuators={[m2.actuator(i).name for i in range(m2.nu)]}")
 
 

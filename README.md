@@ -179,7 +179,7 @@ python -m handdata.apps.offline --video data/raw/ep001.mov --out data/ep001 --re
   스테레오의 `stereo_extrinsics.json`은 카메라↔카메라 관계라 여기서는 쓸 수 없음
 - '아래' 방향은 D435i IMU(실행할 때 카메라를 가만히 둘 것), '앞' 방향은 `--view ego|front` 또는 `f` 키(f → 손을 앞으로 15cm → f)
 - 템플릿은 `calib/hand_template.json`이 없으면 시작할 때 즉석 생성. 길이가 틀리면 움직임 배율이 그만큼 틀어짐
-- `t` 키로 `iterative` ↔ `ippe+track`을 실행 중에 바꿔 비교. 로봇 장면은 `scripts/build_wego_dual.py`로 먼저 생성
+- `t` 키로 `iterative` ↔ `ippe+track`을 실행 중에 바꿔 비교. 로봇 장면(`assets/nero/nero_dual.xml`)은 저장소에 포함. 출처·라이선스는 `assets/nero/README.md`
 
 ### 저장 형식 `mono_palm.npz`
 

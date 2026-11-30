@@ -11,7 +11,7 @@
 | M4 Stereo hand pose/evaluation | Software complete, hardware blocked | Shared-cache B1-A/B1-B/B2 evaluation, trajectories/CSV/JSON/plot/video implemented; no real metric comparison without extrinsic and hand model |
 | M5 Teleoperation | Not started | — |
 | M6 Demonstration dataset | Not started | — |
-| Mono baseline (branch `feat/mono-palm-pnp`) | Software complete, hardware not tested | One fixed camera + palm template + PnP, see README "mono" section; synthetic tests only, stereo code unchanged |
+| Mono baseline (branch `feat/mono-palm-pnp`) | Simulation teleop run once with a D435i; accuracy not measured | Palm template + PnP, relative teleop to the MuJoCo NERO (README "mono" section). One live session 1280x720 over USB 3.2, `iterative` only: 63% controlled / 35% hold / 1% jump of 2330 frames, hold reasons not logged. NERO scene and MIT meshes are in the repo. Stereo code unchanged. Next: log hold reasons and record video to compare `iterative` and `ippe+track` |
 
 ## Current known setup
 - Locally installed: fixed RealSense D435i and D415; physical ChArUco board.

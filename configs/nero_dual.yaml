@@ -1,5 +1,5 @@
-# WeGo NERO 양팔 (AgileX 공식 MuJoCo 팔 모델 + WeGo CAD 배치) — default.yaml 위에 로봇 관련 항목만 덮어씀
-#   모델 생성: python scripts/build_wego_dual.py --nero-dir ../agx_arm_sim/mujoco/agilex_arm/agilex_nero --wego-stl "<...>.stl"
+# WeGo NERO 양팔 (AgileX agx_arm_urdf 모델 + WeGo CAD 에서 구한 배치) — default.yaml 위에 로봇 관련 항목만 덮어씀
+#   모델 생성: python scripts/build_nero_scene.py   (결과는 저장소에 포함돼 있어 보통 필요 없음)
 #   teleop   : python -m handdata.apps.teleop --config configs/nero_dual.yaml
 extends: default.yaml
 
