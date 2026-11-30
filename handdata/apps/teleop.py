@@ -27,7 +27,7 @@ import numpy as np
 from ..calib.hand_model import model_from_observations
 from ..config import add_config_args, load_config
 from ..core.filters import PoseFilter
-from ..core.geometry import R_from_quat, parse_axes, quat_from_R, rot_angle
+from ..core.geometry import R_from_quat, parse_axes, quat_from_R, quat_slerp, rot_angle
 from ..core.lifting import HandModel, hand_points_in_palm_frame
 from ..core.tracker import HandTracker
 from ..core.video import FrameSource
@@ -48,6 +48,13 @@ def _tcp_floor(R, f) -> float:
     hx, hy, z0, z1 = f.finger_box                        # |x|, |y| 반폭, z 범위 [m]
     low = -abs(R[2, 0]) * hx - abs(R[2, 1]) * hy + min(R[2, 2] * z0, R[2, 2] * z1)
     return float(f.table_z + f.clearance - low)
+
+
+def _yaw_only(R: np.ndarray) -> np.ndarray:
+    """회전에서 로봇 z축(수직) 성분만 (swing-twist 분해)."""
+    q = quat_from_R(R)
+    n = float(np.hypot(q[2], q[3]))
+    return np.eye(3) if n < 1e-9 else R_from_quat(np.array([0., 0., q[2] / n, q[3] / n]))
 
 
 class ArmTeleop:
@@ -77,6 +84,7 @@ class ArmTeleop:
         self.ik = None
         self.target = None
         self.target_raw = None
+        self.last_cmd_t = None
 
     def reanchor(self):
         self.anchor = None
@@ -109,7 +117,12 @@ class ArmTeleop:
         pH0, RH0, pE0, RE0 = self.anchor
         p = pE0 + tcfg.pos_scale * R_bc @ (T_cam_ee[:3, 3] - pH0)
         floor = None
-        dR = _scaled_rotation(R_bc @ (T_cam_ee[:3, :3] @ RH0.T) @ R_bc.T, tcfg.rot_scale)
+        dR = R_bc @ (T_cam_ee[:3, :3] @ RH0.T) @ R_bc.T
+        if tcfg.get("rot_lock_closed", False) and g < .5:
+            dR = np.eye(3)                               # 쥔 동안 집게 방향 고정 (주먹의 손바닥 회전은 부정확)
+        elif tcfg.get("rot_mode", "full") == "yaw":
+            dR = _yaw_only(dR)
+        dR = _scaled_rotation(dR, tcfg.rot_scale)
         if tcfg.get("table_floor"):
             # 손끝이 테이블에 눌리면 마찰로 그리퍼가 안 닫힘 → 목표 하한. 내려간 만큼 anchor 를 올려
             # 손을 다시 들면 바로 따라 올라감
@@ -121,6 +134,19 @@ class ArmTeleop:
         p, quat, self.g = self.filt(t, p, quat_from_R(dR @ RE0), g)
         if floor is not None:
             p[2] = max(p[2], floor)
+        limit = tcfg.get("max_speed")
+        if limit and self.target is not None and self.last_cmd_t is not None and status == "ok":
+            step, room = p - self.target[0], limit * max(t - self.last_cmd_t, 0.)
+            length = float(np.linalg.norm(step))
+            if length > room:                            # 튐/빠른 이탈에도 로봇은 이 속도까지만
+                p = self.target[0] + step * (room / length)
+        turn = tcfg.get("max_rot_speed_deg")
+        if turn and self.target is not None and self.last_cmd_t is not None and status == "ok":
+            angle = np.degrees(rot_angle(R_from_quat(self.target[1]), R_from_quat(quat)))
+            room = turn * max(t - self.last_cmd_t, 0.)
+            if angle > room:
+                quat = quat_slerp(self.target[1], quat, room / angle)
+        self.last_cmd_t = t
         self.target = (p, quat)
         self.ik = self.solver.solve(self.q, p, R_from_quat(quat))
         self.q = self.ik.q
@@ -252,7 +278,8 @@ class SimScene:
             geom.label = text
             scene.ngeom = 1
             if self.guide:
-                draw_grasp_guide(self.mj, self.model, self.data, scene, self.arms[self.active[0]], self.guide)
+                for side in self.active:
+                    draw_grasp_guide(self.mj, self.model, self.data, scene, self.arms[side], self.guide)
 
 
 # ======================================================================== 기록 / 재생

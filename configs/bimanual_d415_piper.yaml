@@ -1,0 +1,28 @@
+# D415 한 대로 양손 → PiPER 양팔 (물리 시뮬레이션). handdata.apps.bimanual_realsense 전용
+extends: mono_d415_piper.yaml
+
+lifting:
+  flip_vote: false         # 실제 양손 녹화에서 이득이 없고 한 번은 잘못 뒤집음
+
+robot:
+  ik:
+    position_first_weight: 0.003   # joint5(±70도) 등에 막히면 위치를 지키고 방향은 가능한 만큼
+
+filter_live:                       # 손 회전 추정은 위치보다 떨려서 더 부드럽게
+  rot_min_cutoff: 1.0
+  rot_beta: 0.5
+
+teleop:
+  rot_scale: 1.0           # 손목 회전 추종. 실행 중 , . 로 ±0.25 (0 = 집게 방향 고정)
+  rot_mode: yaw            # yaw = 수직축 회전만 (Y 키로 full 전환). 기울기는 추정이 떨림
+  rot_lock_closed: true    # 주먹으로 쥔 동안 집게 방향 고정
+  max_rot_speed_deg: 120
+  # 위치 = 부드럽게 한 손바닥 회전으로 다시 푼 값. 세운 주먹은 너클이 겹쳐 PnP 깊이가 수 cm 튐
+  # gate: 2D 점이 손 모델과 손길이의 15% 넘게 어긋난 프레임은 버림
+  steady_palm: {open_cutoff: 1.0, closed_cutoff: 0.3, gate: 0.15, max_reject: 8}
+  pos_scale: 1.5           # 두 손이 한 화면에서 움직일 폭이 좁아 확대. 실행 중 [ ] 로 ±0.25
+  max_speed: 0.8           # [m/s] 로봇 목표 속도 상한. 손이 빠르게 빠지거나 튈 때 따라가지 않음
+  # 왼손은 약지·소지 굽힘이 더 작게 추정됨. 한 손 설정(각 0.18, 엄지 0.45)보다 느슨하게
+  fist: {min_finger: 0.10, thumb_fold: 0.25}
+  # 손가락을 편 채 엄지를 손바닥 아래로 숨김 = 그 팔 정지, 엄지를 내밀면 재개 (엄지 옆거리 / 손길이)
+  thumb_pause: {tuck: 0.35, out: 0.42, straight: 0.20, dwell_sec: 0.20}

@@ -15,12 +15,16 @@ PATCH = 11                       # odd, color pixels
 UNIT_M = 1e-4                    # stored patch unit: 0.1 mm, 0 = no depth
 
 
-def align_depth_to_color(raw, info, K_color, size):
+def align_depth_to_color(raw, info, K_color, size, uv=None, margin=80):
     """Raw uint16 depth -> float32 depth [m] along the color optical axis (0 = none)."""
     if np.any(np.asarray(info["distortion_coeffs"], float) != 0):
         raise ValueError("nonzero depth distortion is not supported")
     width, height = size
     v, u = np.nonzero(raw)
+    if uv is not None:                         # only depth pixels near the hand (same camera body)
+        lo, hi = np.nanmin(uv, axis=0) - margin, np.nanmax(uv, axis=0) + margin
+        near = (u >= lo[0]) & (u <= hi[0]) & (v >= lo[1]) & (v <= hi[1])
+        v, u = v[near], u[near]
     out = np.full(height * width, np.inf, np.float32)
     if len(u):
         K, T = np.asarray(info["K"], float), np.asarray(info["T_color_depth"], float)
