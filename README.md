@@ -169,6 +169,18 @@ python -m handdata.apps.offline --video data/raw/ep001.mov --out data/ep001 --re
 
 설정 바꿔 비교: `--set mono.pnp.method=ippe mono.pnp.selection=track` / `mono.gripper.method=ratio2d` / `mono.ee.mode=relative` / `mono.smoothing.type=none`
 
+### 실시간 teleop (MuJoCo NERO, 보드 캘리브레이션 불필요)
+
+```powershell
+.\.venv\Scripts\python.exe -m handdata.apps.mono_teleop --view ego --wrist-middle-mm 90      # D435i
+.\.venv\Scripts\python.exe -m handdata.apps.mono_teleop --source webcam --camera 0 --view front
+```
+- **상대 매핑**(손이 움직인 만큼만)이라 `T_cam_world`가 필요 없음. intrinsic은 연결된 D435i에서 직접 읽음(기기·해상도별 값).
+  스테레오의 `stereo_extrinsics.json`은 카메라↔카메라 관계라 여기서는 쓸 수 없음
+- '아래' 방향은 D435i IMU(실행할 때 카메라를 가만히 둘 것), '앞' 방향은 `--view ego|front` 또는 `f` 키(f → 손을 앞으로 15cm → f)
+- 템플릿은 `calib/hand_template.json`이 없으면 시작할 때 즉석 생성. 길이가 틀리면 움직임 배율이 그만큼 틀어짐
+- `t` 키로 `iterative` ↔ `ippe+track`을 실행 중에 바꿔 비교. 로봇 장면은 `scripts/build_wego_dual.py`로 먼저 생성
+
 ### 저장 형식 `mono_palm.npz`
 
 `action (T,8)` = [pos m(3), quat **wxyz**(4), gripper(1)], `t`, `valid`, `reproj_px`, `flags`, `choice`, `gripper_raw`,

@@ -50,7 +50,7 @@ def _flip(side: str) -> str:
 class HandTracker:
     def __init__(self, model_path, target_side="right", input_mirrored=False,
                  accept_other_side=True, min_detection_conf=0.5, min_presence_conf=0.5,
-                 min_tracking_conf=0.5):
+                 min_tracking_conf=0.5, num_hands=2):
         import mediapipe as mp
         from mediapipe.tasks.python import BaseOptions
         from mediapipe.tasks.python.vision import (HandLandmarker, HandLandmarkerOptions,
@@ -62,7 +62,7 @@ class HandTracker:
             # MediaPipe가 파일을 못 여는 문제가 있음
             base_options=BaseOptions(model_asset_buffer=Path(model_path).read_bytes()),
             running_mode=RunningMode.VIDEO,
-            num_hands=2,  # 2개까지 검출 후 target_side 선택
+            num_hands=num_hands,  # 기본 2: 2개까지 검출 후 target_side 선택. 1 이면 더 빠름
             min_hand_detection_confidence=min_detection_conf,
             min_hand_presence_confidence=min_presence_conf,
             min_tracking_confidence=min_tracking_conf,
@@ -78,7 +78,8 @@ class HandTracker:
         h = cfg.hand
         return cls(cfg.resolve(cfg.paths.mediapipe_model), h.side, h.input_mirrored,
                    h.get("accept_other_side", True), h.get("min_detection_conf", 0.5),
-                   h.get("min_presence_conf", 0.5), h.get("min_tracking_conf", 0.5))
+                   h.get("min_presence_conf", 0.5), h.get("min_tracking_conf", 0.5),
+                   h.get("num_hands", 2))
 
     def detect(self, bgr: np.ndarray, t_sec: float) -> HandDetection | None:
         cands = self.detect_all(bgr, t_sec)
