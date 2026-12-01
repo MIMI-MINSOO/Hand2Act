@@ -1,0 +1,31 @@
+{
+  "T_hand_plane": [
+    [
+      1.0,
+      0.0,
+      0.0,
+      0.0686783818510103
+    ],
+    [
+      0.0,
+      1.0,
+      0.0,
+      0.003257046784738962
+    ],
+    [
+      0.0,
+      0.0,
+      1.0,
+      0.0
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "calibration_frames": 0,
+  "plane_rms_m": null,
+  "note": "open 21-point plane reference; runtime pose uses existing palm PnP"
+}
