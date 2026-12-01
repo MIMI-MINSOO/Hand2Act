@@ -1,0 +1,740 @@
+{
+  "status": "finished",
+  "app": "bimanual",
+  "simulation": true,
+  "physics": true,
+  "method": "palm-fist",
+  "raw_rgb_recorded": true,
+  "raw_depth_recorded": false,
+  "left_model": "mirrored right model",
+  "replay_input": null,
+  "timestamp_note": "host receive time is not exposure time",
+  "config": {
+    "paths": {
+      "intrinsics": "calib/intrinsics.json",
+      "hand_model": "calib/hand_model.json",
+      "gripper_range": "calib/gripper_range.json",
+      "mediapipe_model": "assets/hand_landmarker.task"
+    },
+    "board": {
+      "dictionary": "DICT_4X4_50",
+      "squares_x": 5,
+      "squares_y": 7,
+      "square_length": 0.035,
+      "marker_length": 0.026,
+      "legacy_pattern": false,
+      "min_corners": 6,
+      "board_in_base": {
+        "xyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rpy_deg": [
+          180,
+          0,
+          0
+        ]
+      }
+    },
+    "hand": {
+      "side": "right",
+      "input_mirrored": true,
+      "accept_other_side": true,
+      "min_detection_conf": 0.5,
+      "min_presence_conf": 0.5,
+      "min_tracking_conf": 0.5
+    },
+    "hand_model": {
+      "plane_offset": 0.01,
+      "max_frames": 150
+    },
+    "lifting": {
+      "method": "pnp",
+      "pnp_method": "ippe",
+      "refine_lm": true,
+      "finger_method": "umeyama",
+      "max_reproj_px": 6.0,
+      "prev_max_gap_sec": 0.2,
+      "flip_err_ratio": 3.0,
+      "flip_vote": false
+    },
+    "retarget": {
+      "origin": "pinch",
+      "orientation": "palm",
+      "tool_axes_in_palm": [
+        "y",
+        "z",
+        "x"
+      ],
+      "extra_rpy_deg": [
+        0,
+        0,
+        0
+      ],
+      "tcp_offset": [
+        0,
+        0,
+        0
+      ],
+      "grasp_min_dist": 0.025
+    },
+    "gripper": {
+      "default_range": [
+        0.015,
+        0.09
+      ]
+    },
+    "filter_live": {
+      "pos_min_cutoff": 1.0,
+      "pos_beta": 2.5,
+      "rot_min_cutoff": 1.0,
+      "rot_beta": 0.5,
+      "grip_min_cutoff": 8.0,
+      "d_cutoff": 1.0
+    },
+    "postprocess": {
+      "max_gap_sec": 0.15,
+      "savgol_window": 9,
+      "savgol_polyorder": 2,
+      "run_ik": true
+    },
+    "robot": {
+      "mjcf": "assets/piper/piper_dual.xml",
+      "joints": [
+        "right_joint1",
+        "right_joint2",
+        "right_joint3",
+        "right_joint4",
+        "right_joint5",
+        "right_joint6"
+      ],
+      "ee_site": "right_tcp",
+      "home_q": [
+        0.1129,
+        1.6116,
+        -1.1681,
+        -0.0808,
+        0.6847,
+        0.1594
+      ],
+      "gripper_joints": [
+        "right_gripper_joint1",
+        "right_gripper_joint2"
+      ],
+      "ik": {
+        "max_iters": 40,
+        "pos_tol": 0.002,
+        "ori_tol": 0.02,
+        "ori_weight": 0.35,
+        "base_damping": 0.02,
+        "singular_damping": 0.2,
+        "manip_threshold": 0.006,
+        "max_step": 0.35,
+        "max_pos_err": 0.1,
+        "position_first_weight": 0.003
+      }
+    },
+    "arms": {
+      "right": {
+        "joints": [
+          "right_joint1",
+          "right_joint2",
+          "right_joint3",
+          "right_joint4",
+          "right_joint5",
+          "right_joint6"
+        ],
+        "ee_site": "right_tcp",
+        "home_q": [
+          0.1129,
+          1.6116,
+          -1.1681,
+          -0.0808,
+          0.6847,
+          0.1594
+        ],
+        "gripper_joints": [
+          "right_gripper_joint1",
+          "right_gripper_joint2"
+        ],
+        "actuators": [
+          "right_joint1",
+          "right_joint2",
+          "right_joint3",
+          "right_joint4",
+          "right_joint5",
+          "right_joint6"
+        ],
+        "gripper_actuator": "right_gripper",
+        "gripper_kp": 400
+      },
+      "left": {
+        "joints": [
+          "left_joint1",
+          "left_joint2",
+          "left_joint3",
+          "left_joint4",
+          "left_joint5",
+          "left_joint6"
+        ],
+        "ee_site": "left_tcp",
+        "home_q": [
+          -0.1142,
+          1.5924,
+          -1.1442,
+          0.0789,
+          0.6867,
+          -0.1568
+        ],
+        "gripper_joints": [
+          "left_gripper_joint1",
+          "left_gripper_joint2"
+        ],
+        "actuators": [
+          "left_joint1",
+          "left_joint2",
+          "left_joint3",
+          "left_joint4",
+          "left_joint5",
+          "left_joint6"
+        ],
+        "gripper_actuator": "left_gripper",
+        "gripper_kp": 400
+      }
+    },
+    "teleop": {
+      "cam_axes_in_base": [
+        "-y",
+        "-x",
+        "-z"
+      ],
+      "pos_scale": 2.0,
+      "rot_scale": 1.0,
+      "hold_sec": 0.4,
+      "max_jump_deg": 20,
+      "max_jump_m": 0.03,
+      "max_reject": 6,
+      "viewer": {
+        "azimuth": 0,
+        "elevation": -35,
+        "distance": 1.4,
+        "lookat": [
+          0.35,
+          0.0,
+          0.85
+        ]
+      },
+      "align_control_to_view": true,
+      "flat_rms_ratio": 0.13,
+      "grip_hold": true,
+      "table_floor": {
+        "table_z": 0.75,
+        "clearance": 0.003,
+        "finger_box": [
+          0.028,
+          0.077,
+          -0.061,
+          0.015
+        ]
+      },
+      "grasp_guide": {
+        "table_z": 0.75,
+        "objects": [
+          "cube0",
+          "cube1",
+          "cube2"
+        ],
+        "half_size": [
+          0.025,
+          0.02,
+          0.02
+        ]
+      },
+      "camera_view": {
+        "enabled": true,
+        "keep_base": true,
+        "table_z": 0.75,
+        "base_right_m": 0.0,
+        "base_body": "right_base_link",
+        "view_mode": "first_person",
+        "eye_back_m": 0.4,
+        "eye_left_m": 0.23,
+        "eye_up_m": 0.62,
+        "look_down_deg": 38.0
+      },
+      "rot_mode": "yaw",
+      "rot_lock_closed": true,
+      "max_rot_speed_deg": 60,
+      "steady_palm": {
+        "open_cutoff": 1.0,
+        "closed_cutoff": 0.3,
+        "gate": 0.15,
+        "max_reject": 8
+      },
+      "max_speed": 0.5,
+      "fist": {
+        "min_finger": 0.08,
+        "thumb_fold": 0.0,
+        "close_mean": 0.22,
+        "open_mean": 0.14
+      },
+      "thumb_pause": {
+        "tuck": 0.25,
+        "out": 0.45,
+        "straight": 0.18,
+        "dwell_sec": 0.4,
+        "enabled": false,
+        "measure": "image",
+        "release_straight": 0.35
+      },
+      "pos_axis_scale": [
+        1.0,
+        1.5,
+        1.0
+      ]
+    },
+    "robot_real": {
+      "base_body": "right_base_link",
+      "rate_hz": 200,
+      "controller_speed_pct": 50,
+      "max_joint_speed_dps": 35,
+      "max_joint_acc_dps2": 250,
+      "travel_speed_dps": 15,
+      "travel_acc_dps2": 60,
+      "travel_min_z": 0.03,
+      "max_target_step_deg": 8,
+      "max_lag_deg": 20,
+      "max_follow_err_deg": 8,
+      "mode_refresh_hz": 5,
+      "max_ik_err_m": 0.02,
+      "joint_margin_deg": 3,
+      "gripper_open_mm": 70,
+      "gripper_effort": 1000,
+      "gripper_speed_mm_s": 100,
+      "ready": "home",
+      "rest_q_deg": [
+        0.0,
+        0.5,
+        0.0,
+        4.0,
+        5.0,
+        -8.0
+      ],
+      "arrive_tol_deg": 2.0,
+      "arrive_timeout_s": 10,
+      "feedback_stale_s": 0.5,
+      "disable_on_exit": true,
+      "pair_min_dist_m": 0,
+      "pair_base_spacing_m": null,
+      "arms": {
+        "right": {
+          "can": "can_slave",
+          "base_body": "right_base_link",
+          "gripper_open_mm": 83,
+          "workspace_base": {
+            "x": [
+              0.1,
+              0.55
+            ],
+            "y": [
+              -0.35,
+              0.35
+            ],
+            "z": [
+              0.05,
+              0.45
+            ],
+            "max_reach": 0.6
+          }
+        },
+        "left": {
+          "can": "can_master",
+          "base_body": "left_base_link",
+          "gripper_open_mm": 83,
+          "workspace_base": {
+            "x": [
+              0.1,
+              0.55
+            ],
+            "y": [
+              -0.35,
+              0.35
+            ],
+            "z": [
+              0.05,
+              0.45
+            ],
+            "max_reach": 0.6
+          }
+        }
+      }
+    }
+  },
+  "serial": "D415",
+  "device": {
+    "name": "RealSense D415",
+    "serial_number": "D415",
+    "firmware_version": "5.17.0.10",
+    "usb_type_descriptor": "3.2"
+  },
+  "requested_profile": {
+    "width": 848,
+    "height": 480
+  },
+  "T_control_camera": [
+    [
+      -0.0,
+      -1.0,
+      -0.0,
+      0.0
+    ],
+    [
+      -1.0,
+      -0.0,
+      -0.0,
+      0.0
+    ],
+    [
+      -0.0,
+      -0.0,
+      -1.0,
+      0.0
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "R_sim_camera_control": [
+    [
+      -0.0,
+      -1.0,
+      -0.0
+    ],
+    [
+      -1.0,
+      -0.0,
+      -0.0
+    ],
+    [
+      -0.0,
+      -0.0,
+      -1.0
+    ]
+  ],
+  "simulation_view": null,
+  "robot": {
+    "mode": "live",
+    "ready": "home",
+    "arms": {
+      "right": {
+        "can": "can_slave",
+        "sdk": "0.6.1",
+        "start_q_deg": [
+          -0.888,
+          0.0,
+          0.0,
+          3.186,
+          20.391000000000002,
+          -8.567
+        ],
+        "start_gripper_mm": 70.0,
+        "start_status": "normal",
+        "start_end_pose_mm_deg": [
+          52.433,
+          0.9490000000000001,
+          179.62800000000001,
+          -160.82,
+          74.271,
+          -159.872
+        ],
+        "start_drivers": {
+          "motors": [
+            {
+              "enabled": false,
+              "error": false
+            },
+            {
+              "enabled": false,
+              "error": false
+            },
+            {
+              "enabled": false,
+              "error": false
+            },
+            {
+              "enabled": false,
+              "error": false
+            },
+            {
+              "enabled": false,
+              "error": false
+            },
+            {
+              "enabled": false,
+              "error": false
+            }
+          ],
+          "gripper": {
+            "enabled": true,
+            "error": false,
+            "voltage_too_low": false
+          }
+        },
+        "home_q_deg": [
+          6.468693507026995,
+          92.33787826328347,
+          -66.92720004923146,
+          -4.629498984657052,
+          39.230420232607464,
+          9.132947254385321
+        ],
+        "synced_sim_q_deg": [
+          6.468693507026995,
+          92.33787826328347,
+          -66.92720004923146,
+          -4.629498984657052,
+          39.230420232607464,
+          9.132947254385321
+        ],
+        "config": {
+          "arm": "right",
+          "can": "can_slave",
+          "base_body": "right_base_link",
+          "rate_hz": 200,
+          "status_hz": 20.0,
+          "controller_speed_pct": 50,
+          "max_joint_speed_dps": 35,
+          "max_joint_acc_dps2": 250,
+          "travel_speed_dps": 15,
+          "travel_acc_dps2": 60,
+          "travel_min_z": 0.03,
+          "max_target_step_deg": 8,
+          "max_lag_deg": 20,
+          "max_follow_err_deg": 8,
+          "mode_refresh_hz": 5,
+          "max_ik_err_m": 0.02,
+          "joint_margin_deg": 3,
+          "gripper_open_mm": 83,
+          "gripper_closed_mm": 0.0,
+          "gripper_effort": 1000,
+          "gripper_speed_mm_s": 100,
+          "ready": "home",
+          "rest_q_deg": [
+            0.0,
+            0.5,
+            0.0,
+            4.0,
+            5.0,
+            -8.0
+          ],
+          "arrive_tol_deg": 2.0,
+          "arrive_timeout_s": 10,
+          "enable_timeout_s": 5.0,
+          "feedback_timeout_s": 2.0,
+          "feedback_stale_s": 0.5,
+          "disable_on_exit": true,
+          "workspace_base": {
+            "x": [
+              0.1,
+              0.55
+            ],
+            "y": [
+              -0.35,
+              0.35
+            ],
+            "z": [
+              0.05,
+              0.45
+            ],
+            "max_reach": 0.6
+          },
+          "pair_min_dist_m": 0,
+          "pair_base_spacing_m": null
+        }
+      },
+      "left": {
+        "can": "can_master",
+        "sdk": "0.6.1",
+        "start_q_deg": [
+          -0.23700000000000002,
+          0.0,
+          0.0,
+          2.352,
+          21.539,
+          -6.972
+        ],
+        "start_gripper_mm": 83.0,
+        "start_status": "normal",
+        "start_end_pose_mm_deg": [
+          51.493,
+          1.157,
+          169.893,
+          -165.01500000000001,
+          72.965,
+          -163.699
+        ],
+        "start_drivers": {
+          "motors": [
+            {
+              "enabled": false,
+              "error": false
+            },
+            {
+              "enabled": false,
+              "error": false
+            },
+            {
+              "enabled": false,
+              "error": false
+            },
+            {
+              "enabled": false,
+              "error": false
+            },
+            {
+              "enabled": false,
+              "error": false
+            },
+            {
+              "enabled": false,
+              "error": false
+            }
+          ],
+          "gripper": {
+            "enabled": false,
+            "error": false,
+            "voltage_too_low": false
+          }
+        },
+        "home_q_deg": [
+          -6.543178020394001,
+          91.23779929663229,
+          -65.5578309188688,
+          4.520637003582195,
+          39.34501179163363,
+          -8.983978227651308
+        ],
+        "synced_sim_q_deg": [
+          -6.543178020394001,
+          91.23779929663229,
+          -65.5578309188688,
+          4.520637003582195,
+          39.34501179163363,
+          -8.983978227651308
+        ],
+        "config": {
+          "arm": "left",
+          "can": "can_master",
+          "base_body": "left_base_link",
+          "rate_hz": 200,
+          "status_hz": 20.0,
+          "controller_speed_pct": 50,
+          "max_joint_speed_dps": 35,
+          "max_joint_acc_dps2": 250,
+          "travel_speed_dps": 15,
+          "travel_acc_dps2": 60,
+          "travel_min_z": 0.03,
+          "max_target_step_deg": 8,
+          "max_lag_deg": 20,
+          "max_follow_err_deg": 8,
+          "mode_refresh_hz": 5,
+          "max_ik_err_m": 0.02,
+          "joint_margin_deg": 3,
+          "gripper_open_mm": 83,
+          "gripper_closed_mm": 0.0,
+          "gripper_effort": 1000,
+          "gripper_speed_mm_s": 100,
+          "ready": "home",
+          "rest_q_deg": [
+            0.0,
+            0.5,
+            0.0,
+            4.0,
+            5.0,
+            -8.0
+          ],
+          "arrive_tol_deg": 2.0,
+          "arrive_timeout_s": 10,
+          "enable_timeout_s": 5.0,
+          "feedback_timeout_s": 2.0,
+          "feedback_stale_s": 0.5,
+          "disable_on_exit": true,
+          "workspace_base": {
+            "x": [
+              0.1,
+              0.55
+            ],
+            "y": [
+              -0.35,
+              0.35
+            ],
+            "z": [
+              0.05,
+              0.45
+            ],
+            "max_reach": 0.6
+          },
+          "pair_min_dist_m": 0,
+          "pair_base_spacing_m": null
+        }
+      }
+    },
+    "joint_mapping": "sim joint rad -> deg, same zero/direction as piper_sdk (agx_arm_urdf)",
+    "gripper_mapping": "g in [0,1] -> gripper_closed_mm + g * (gripper_open_mm - gripper_closed_mm)"
+  },
+  "summary": {
+    "processed_frames": 4278,
+    "elapsed_sec": 160.1409512979444,
+    "receive_fps": 29.743502903852182,
+    "frame_number_gaps": 4,
+    "both_hands_frames": 110,
+    "overlap_frames": 2,
+    "host_receive_to_pose_and_sim_ms": {
+      "median": 17.2143835,
+      "p95": 21.24218315
+    },
+    "right": {
+      "valid_frames": 1803,
+      "label_mismatch_frames": 34,
+      "updates": 1206,
+      "ik_converged": 1138
+    },
+    "left": {
+      "valid_frames": 1882,
+      "label_mismatch_frames": 22,
+      "updates": 1307,
+      "ik_converged": 1268
+    },
+    "robot": {
+      "right": {
+        "mode_at_exit": "stopped",
+        "fault": "",
+        "target_results": {
+          "ok": 1457,
+          "lag": 8,
+          "workspace": 2,
+          "clamped": 32,
+          "jump": 2
+        },
+        "sent_ticks": 34204,
+        "max_cmd_speed_dps": 35.00000000000014
+      },
+      "left": {
+        "mode_at_exit": "stopped",
+        "fault": "",
+        "target_results": {
+          "ok": 1290,
+          "lag": 5,
+          "workspace": 83,
+          "clamped": 65
+        },
+        "sent_ticks": 34144,
+        "max_cmd_speed_dps": 35.00000000000085
+      }
+    }
+  }
+}
