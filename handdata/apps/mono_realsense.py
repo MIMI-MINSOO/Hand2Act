@@ -1,8 +1,12 @@
 """RealSense RGB -> existing monocular PnP -> optional relative MuJoCo teleop.
 
-No board pose, stereo extrinsic, depth, IMU or physical robot driver is used.
-Use mjpython for the visible MuJoCo viewer on macOS. Outputs stay camera-frame
-measurements and relative simulation targets, never measured robot-base poses.
+No board pose, stereo extrinsic, depth or IMU is used. Use mjpython for the visible
+MuJoCo viewer on macOS. Outputs stay camera-frame measurements and relative
+simulation targets, never measured robot-base poses.
+
+Optional --robot dry|live: the real PiPER follows the simulated IK joints through
+robot.piper_real (rate/joint/workspace limits, status watch, slow home/rest moves).
+dry never enables or sends; live needs a typed 'yes' and the manual Space start.
 """
 
 from __future__ import annotations
@@ -29,9 +33,11 @@ from ..core.realsense_mono import RealSenseColor, RecordedColor
 from ..core.tracker import HandTracker
 from ..pipeline import HIGH_REPROJ, NO_HAND, PNP_FAIL, FrameProcessor
 from ..robot.palm_fist import GripHold, PalmFistController
+from ..robot.piper_real import RobotAbort
 from ..viz import draw_frame, put_lines
 from .camera_preview import CameraPreview, normalize_key
 from .session_report import start_report
+from .robot_link import command_robot, robot_fields, start_robots
 from .sim_camera_view import view_aligned_control_rotation
 from .teleop import SimScene
 
@@ -140,6 +146,13 @@ def main(argv=None):
                    help="also save raw Z16 depth for offline evaluation; never used for control")
     p.add_argument("--no-report", action="store_true", help="skip the automatic video/z report after recording")
     p.add_argument("--out", default="data/mono_d415")
+    p.add_argument("--robot", choices=["dry", "live"],
+                   help="real PiPER follows the simulated IK joints (needs --sim). dry: read-only, never "
+                        "enables or sends; live: enables and moves the arm after a typed 'yes'")
+    p.add_argument("--robot-can", help="CAN interface (default robot_real.can); 'none' = no hardware (dry only)")
+    p.add_argument("--robot-ready", choices=["home", "current"],
+                   help="home: move the arm to the sim home pose; current: match the sim to the arm's pose")
+    p.add_argument("--robot-keep-enabled", action="store_true", help="leave torque on at exit")
     a = p.parse_args(argv)
     # mjpython and OpenCV HighGUI each need their own macOS main GUI thread.
     show_preview = not (a.headless or a.no_camera_preview)
@@ -156,6 +169,14 @@ def main(argv=None):
         p.error("--record-depth needs a live camera and --record")
     if a.physics and not a.sim:
         p.error("--physics needs --sim")
+    if a.robot and not a.sim:
+        p.error("--robot needs --sim (the real arm follows the simulated IK joints)")
+    if a.robot == "live" and a.replay:
+        p.error("--robot live cannot run on a replay; use --robot dry --robot-can none")
+    if a.robot == "live" and a.robot_can == "none":
+        p.error("--robot-can none is only for --robot dry")
+    if a.robot == "live" and (a.headless or a.auto_start):
+        p.error("--robot live needs the manual Space start: drop --headless/--auto-start")
     if a.probe_only and a.sim:
         p.error("--probe-only cannot run teleoperation")
     cfg = load_config(a.config, a.set)
@@ -197,6 +218,8 @@ def main(argv=None):
     detected = valid_count = sim_updates = ik_converged = side_mismatches = 0
     started = time.monotonic()
     proc = sim = None
+    bridge = link = None
+    exit_info = {"normal": False}
     palm_controller = None
     grip_hold, previous_t, reset_count = GripHold(), None, 0
     depth_jobs, depth_frames = deque(), 0
@@ -245,6 +268,10 @@ def main(argv=None):
                 if sim.view_info and cfg.teleop.get("align_control_to_view", False):
                     control_R = view_aligned_control_rotation(control_R, sim.view_info)
             session["R_sim_camera_control"] = control_R.tolist()
+            if a.robot:
+                link = start_robots(a.robot, cfg, sim, {side: a.robot_can}, stack, session, exit_info,
+                                    ready=a.robot_ready, keep_enabled=a.robot_keep_enabled)[side]
+                bridge = link.bridge
             preview = stack.enter_context(CameraPreview()) if separate_preview else None
             frame_log = stack.enter_context((run / "frames.jsonl").open("x", encoding="utf-8"))
             started = time.monotonic()
@@ -260,6 +287,9 @@ def main(argv=None):
                 if first_host is None:
                     first_host = packet.host_received_ns
                 t = (packet.host_received_ns - first_host) / 1e9
+                if a.replay and bridge is not None:
+                    # 로봇 스레드는 실시간이라 재생도 녹화 시각에 맞춤 (빠르게 돌리면 지연이 부풀려짐)
+                    time.sleep(max(0., t - (time.monotonic() - started)))
                 host_times.append(packet.host_received_ns)
                 frame_numbers.append(packet.frame_number)
                 det = None if tracker is None else tracker.detect(packet.image_bgr, t)
@@ -283,7 +313,8 @@ def main(argv=None):
                         proc = FrameProcessor(cfg, intr, model)
                         if a.method == "palm-fist" or a.compare_methods:
                             palm_controller = PalmFistController(
-                                cfg.retarget, a.plane_calib_frames, cfg.get("teleop", {}).get("flat_rms_ratio", .06))
+                                cfg.retarget, a.plane_calib_frames, cfg.get("teleop", {}).get("flat_rms_ratio", .06),
+                                fist=cfg.get("teleop", {}).get("fist"))      # 카메라 시점별 주먹 판정 기준 (없으면 기본값)
                     result = proc.process(t, det, None)
                     valid_a = (not result.flags & (NO_HAND | PNP_FAIL | HIGH_REPROJ)
                              and np.isfinite(result.T_cam_hand).all())
@@ -326,6 +357,13 @@ def main(argv=None):
                         ik_converged += int(state in {"ok", "anchor"} and arm.ik.converged)
                     elif valid:
                         state = "ready" if gate.ready else "waiting"
+                    if bridge is not None:
+                        robot_result = command_robot(link, gate.enabled, state)
+                        if robot_result in ("jump", "lag") and gate.manual:
+                            gate.enabled = False
+                            print(f"robot: target {robot_result} → paused; SPACE to restart from here", flush=True)
+                        if bridge.faulted and gate.enabled:
+                            gate.enabled = False
                     if gate.manual and gate.status != previous_gate_status:
                         print(gate.status, flush=True)
                         previous_gate_status = gate.status
@@ -333,6 +371,8 @@ def main(argv=None):
                     if valid and a.control_frame:
                         height = (control_T[:3, :3] @ ee[:3, 3] + control_T[:3, 3])[2]
                         depth_text += f" h={height:.3f}m"
+                    if bridge is not None:
+                        depth_text += f" | ROBOT {bridge.short_status()} [{robot_result}]"
                     sim.set_status(gate.status + depth_text + (" | " + palm_controller.status if palm_controller else ""))
                     if sim.model.nmocap and arm.target is not None:
                         sim.data.mocap_pos[0] = arm.target[0]
@@ -370,6 +410,8 @@ def main(argv=None):
                                sim_ee_pos=arm.kin.fk(arm.q)[0],
                                sim_ik_error_m=arm.ik.pos_err if arm.ik is not None else np.nan,
                                sim_ik_orientation_error_rad=arm.ik.ori_err if arm.ik is not None else np.nan)
+                if bridge is not None:
+                    row.update(robot_fields({side: link}, suffix=False))
                 rows.append(row)
                 frame_meta = {k: row[k] for k in ("frame_number", "sensor_timestamp_ms",
                                                   "timestamp_domain", "host_received_ns", "state")}
@@ -399,7 +441,8 @@ def main(argv=None):
                                     gate.status + depth_text if sim is not None else
                                     f"model views={len(observations)}/{a.calib_frames}  q: quit",
                                     f"{a.method} phase={phase} | " + (palm_controller.status if palm_controller else "pinch"),
-                                    "1 open 2 move 3 rotate 4 fist 5 cycles 0 free  R reset"])
+                                    "1 open 2 move 3 rotate 4 fist 5 cycles 0 free  R reset"
+                                    + ("  E robot E-STOP" if bridge is not None else "")])
                     if preview is not None:
                         pending_keys.extend(preview.show(vis))
                     else:
@@ -413,25 +456,40 @@ def main(argv=None):
                     phase = {"0": "free", "1": "open_hold", "2": "move", "3": "rotate",
                              "4": "closed_hold", "5": "cycles"}[chr(key)]
                     print(f"phase: {phase}", flush=True)
+                if key in (ord("e"), ord("E")) and bridge is not None:
+                    bridge.estop()
+                    gate.enabled = False
+                    sim.arms[side].reanchor()
                 if key in (ord("r"), ord("R")) and sim is not None:
                     sim.reset()
                     grip_hold.reset()
                     reset_count += 1
                     if gate.manual:
                         gate.enabled = False
+                    if bridge is not None and bridge.move_to(np.degrees(sim.arms[side].home),
+                                                             bridge.c["gripper_open_mm"]):
+                        print("robot: moving to the home pose (slow MOVE J); SPACE after it arrives", flush=True)
                     print("simulation reset (cubes and arm home): SPACE to start", flush=True)
                 if key == 32 and sim is not None:
-                    if gate.manual:
-                        gate.toggle()
-                        print(gate.status, flush=True)
-                    sim.arms[side].reanchor()
+                    if bridge is not None and not bridge.ready and not gate.enabled:
+                        print(f"robot not ready ({bridge.mode}{': ' + bridge.fault if bridge.fault else ''}); "
+                              "start blocked", flush=True)
+                    else:
+                        if gate.manual:
+                            gate.toggle()
+                            print(gate.status, flush=True)
+                        sim.arms[side].reanchor()
                 if sim is not None and not sim.running:
                     break
+            exit_info["normal"] = True      # q·창 닫기·시간 종료 (Ctrl+C·예외는 여기 오지 않음)
         for job in depth_jobs:
             job.result()
         session["status"] = "finished"
     except KeyboardInterrupt:
         session["status"] = "interrupted"
+    except RobotAbort as exc:
+        session.update(status="robot_aborted", error=str(exc))
+        print(f"[robot] 중단: {exc}", flush=True)
     except Exception as exc:
         session.update(status="error", error=f"{type(exc).__name__}: {exc}")
         raise
@@ -449,6 +507,7 @@ def main(argv=None):
             "valid_pose_fps": None if a.replay else valid_count / max(elapsed, 1e-9),
             "pose_frames_per_recorded_second": valid_count / capture_span if a.replay and capture_span > 0 else None,
             "simulation_updates": sim_updates, "simulation_ik_converged": ik_converged,
+            "robot": bridge.summary() if bridge is not None else None,
             "method": a.method,
             "pinch_valid_frames": int(sum(r["pinch_valid"] for r in rows)),
             "palm_fist_valid_frames": int(sum(r["palm_fist_valid"] for r in rows)),

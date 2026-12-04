@@ -193,6 +193,70 @@ Space 시작/정지, `R` 리셋, `[` `]` 위치 스케일 ±0.25, `,` `.` 손목
 한 손이 사라지면 그 팔만 멈추고 다시 보이면 이어집니다. 주먹 중에는 엄지로 정지할 수 없으니 잡은 채 쉬려면 손을 화면 밖으로 뺍니다.
 왼손 모델은 오른손을 좌우 반전해 씁니다(`--hand-model-left`로 교체). 848×480이 안 되면 `--width 640`.
 
+### 실제 PiPER teleop (Linux, CAN)
+
+시뮬레이션 IK가 만든 오른팔 관절각을 실제 PiPER가 따라갑니다(`--robot`, `configs/mono_d415_piper_real.yaml`).
+SDK 사용법은 Cashier 파이프라인(`flare/robots/piper_robot.py`)과 같습니다(piper_sdk 0.6.1).
+시뮬 모델과 실제 로봇의 관절 0점·방향은 같습니다: 컨트롤러 끝점(플랜지)과 시뮬 FK 차이 3.6 mm (`can_slave`).
+카메라–로봇 base 보정은 없습니다. 손 이동 방향은 시뮬과 같은 상대(clutch) 매핑입니다.
+
+준비: D415 또는 D435i (D405는 왜곡 모델 때문에 거부), `can_slave` UP(Cashier `piper_set.sh`), 같은 팔을 조종하는
+다른 프로그램 끄기, `.venv/bin/pip install piper_sdk==0.6.1`, 비상정지 스위치를 손에.
+
+```sh
+export H2A_WRIST_MIDDLE=0.09          # 조작하는 사람의 손목~가운뎃손가락 뿌리 길이 [m]
+scripts/piper_teleop.sh check         # 1) 읽기 전용: 상태 normal, other_program 0 Hz, link6 차이 ≈ 수 mm
+scripts/piper_teleop.sh dry           # 2) 카메라+시뮬, 로봇은 읽기만. 손 방향 확인 (H2A_AXES)
+scripts/piper_teleop.sh live          # 3) yes 입력 → enable → 홈 자세(약 12 s) → READY 에서 Space
+scripts/piper_teleop.sh off           #    프로그램이 토크를 켠 채 끝났을 때만, 팔을 받친 뒤
+scripts/piper_teleop.sh bi-dry        # 양손 → 양팔 (오른팔 can_slave, 왼팔 can_master), 로봇은 읽기만
+scripts/piper_teleop.sh bi-live       # 양손 → 양팔 실제로 (yes 한 번 → 두 팔 enable → 함께 홈 자세 → Space)
+scripts/piper_teleop.sh grip-test     # 그리퍼만 천천히 닫았다 열어 실제 범위 측정 (팔 관절은 꺼진 채)
+scripts/piper_teleop.sh grip-zero can_master   # 그리퍼 0점: 끈 뒤 손으로 끝까지 닫고 Enter
+```
+
+양손(`bimanual_realsense --robot`, `configs/bimanual_d435i_piper_real.yaml`)은 팀원의 양손 시뮬 기능을 그대로 씁니다:
+손목 yaw 회전(쥔 동안 고정, `,` `.` 로 회전 스케일, `Y` yaw/전체), steady palm. 실기 설정에서 **파지는 엄지 빼고 네 손가락만
+움켜쥐기**(`fist.thumb_fold: 0`)이고, **엄지 숨김 정지는 껐습니다**(`thumb_pause.enabled: false`). 한 팔을 멈추려면
+그 손을 화면 밖으로 빼면 됩니다: 0.4 s 안 보이면 그 팔은 그 자리에 서고, 다시 15 프레임(0.5 s) 보이면 현재 팔 자세에서 이어집니다
+(클러치). 전체는 Space. 다시 켜려면 `enabled: true`(이미지 기준 `measure: image`).
+주먹 프레임의 손바닥 재투영 오차가 6 px 를 넘으면 그 프레임은 버리고 팔을 세웁니다(풀면 목표가 튐). 주먹은 손등이 카메라를 향하게,
+옆으로 굴리지 말고 쥐세요. 손목이 화면 아래로 나가면 그 팔은 멈춥니다(`edge_hold`).
+실기 위치 스케일 2.0, 좌우(로봇 y)만 추가로 1.5배(`pos_axis_scale: [1, 1.5, 1]` → 좌우 3배), 목표 속도 0.5 m/s, 회전 60°/s.
+두 팔 간격 잠금은 껐고(`pair_min_dist_m: 0`, 실물 간격이 시뮬보다 넓음), 팔별 작업공간 y는 ±0.35 m 입니다.
+손이 카메라에 가까우면(13–29 cm) 화면 안에서 좌우로 움직일 여지가 작으니 35–50 cm 정도 떨어져서 하세요.
+손 모델은 `H2A_HAND_MODEL`(기본: 가장 최근 한 손 세션의 `hand_model.json`). `--control-frame` 없이 `cam_axes_in_base`로 축을 정합니다.
+주먹 판정은 이 D435i 시점에 맞춰 `teleop.fist: {close_mean: .22, open_mean: .14, min_finger: .08, thumb_fold: 0}`
+(약지·새끼 굽힘이 작게 추정되어 기본값은 주먹 프레임 대부분을 놓침). 주먹은 손등이 카메라를 향하게 쥐세요.
+
+방향: 시뮬 창은 로봇 뒤에서 앞을 보는 시점입니다. `dry`에서 손을 오른쪽/화면 위/카메라 쪽으로 움직이면 시뮬 팔이
+오른쪽/앞/위로 가야 합니다. 실기 설정 기본값은 이 책상 D435i에 맞춘 `[-y, -x, -z]`(화면 위 = 로봇 앞)입니다.
+화면에서 로봇 앞쪽이 아래면 `H2A_AXES="[y, x, -z]"`, 오른쪽 `"[x, -y, -z]"`, 왼쪽 `"[-x, y, -z]"`.
+실제 팔도 시뮬과 같은 방향(로봇 base 기준)으로 움직이므로 로봇 뒤에서 보면 시뮬 창과 같게 보입니다.
+속도는 `H2A_SPEED`(기본 20 deg/s).
+
+| 키 | 동작 |
+|---|---|
+| Space | 손 추종 시작/정지. 정지·손 놓침 중 팔은 마지막 목표에서 멈춤 |
+| E (한글 `ㄷ`) | 컨트롤러 비상정지(`EmergencyStop`). 재개는 프로그램 재시작 |
+| R | 시뮬 리셋 + 실제 팔 홈 자세로 이동(도착 전 Space 막힘) |
+| q | 종료: 휴식 자세로 천천히 이동 → 도착하면 토크 끔. 미도착이면 팔을 받치고 Enter 할 때만 끔 |
+| Ctrl+C | 그 자리에서 부드럽게 정지. 휴식 이동·토크 끄기는 터미널에서 Enter 로 확인한 뒤에만 |
+
+명령이 튀지 않게 하는 장치(`robot/piper_real.py`): 손 추종은 관절 속도 20 deg/s·가속 150 deg/s² 궤적,
+홈/휴식 이동은 관절 직선 + min-jerk(시작·끝 속도 0, 최고 15 deg/s)이고 출발 전에 경로를 시뮬 FK로 검사해
+팔 링크·TCP가 base 위 3 cm 아래로 내려가면 거부합니다. 움직이던 중에 이동하면 먼저 멈춘 뒤 출발합니다.
+명령 스레드가 늦어도 밀린 틱을 몰아 보내지 않고, 보내기 직전 직전 명령과의 차이가 허용 속도를 넘으면 보내지 않고
+FAULT입니다. enable 전에 모터별 드라이버 오류를 확인하고(오류면 시작 안 함), enable 뒤에 CAN 제어 모드를 설정해 피드백으로 확인한 다음에만 움직입니다(실패하면 켠 모터를 다시 끔). 보낸 명령과 실측이 8° 넘게 벌어지면(로봇이 안 따라옴) 바로 FAULT이고 컨트롤러 목표를 실측 자세로 덮어써서 늦게 따라잡는 움직임을 막습니다. 손 pose가 한 프레임에 20°/3 cm 넘게 바뀌면 그 프레임을
+버리고, 목표 관절이 한 프레임에 8° 넘게 바뀌거나 실측과 20° 넘게 벌어지면 거부하고 일시정지합니다. TCP가 작업공간
+(base 기준 x 0.10–0.55, y ±0.35, z 0.05–0.45 m) 밖이거나 IK 오차가 2 cm를 넘어도 보내지 않습니다. 거부한 목표는
+시뮬 팔도 마지막으로 보낸 자세로 되돌립니다. `arm_status` 이상, 피드백 0.5 s 끊김, 다른 프로그램의 명령은 멈추거나
+시작을 거부합니다. `--headless`/`--auto-start`와 live는 같이 쓸 수 없습니다.
+기록: `poses.npz`의 `robot_result`, `robot_q_target_deg`/`robot_q_cmd_deg`/`robot_q_meas_deg`, `robot_gripper_*_mm`,
+`robot_arm_status`, `robot_lag_deg`, `robot_tcp_base`, `session.json`의 `robot`.
+녹화 세션으로 하드웨어 없이 같은 경로를 확인할 수 있습니다(녹화 시각에 맞춰 재생):
+`--replay <세션> --sim --headless --robot dry --robot-can none`.
+
 처음 손을 펴서 평면 기준을 잡고 `READY`에서 Space로 시작합니다. 창의 숫자 키로
 관측 구간을 표시합니다: `1` 편 손 정지, `2` 위치 이동, `3` 회전, `4` 주먹 정지,
 `5` 펴기/쥐기 반복, `0` 자유 움직임. 정지 구간은 각각 3초 이상 유지합니다.

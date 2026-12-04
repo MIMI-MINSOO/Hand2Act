@@ -115,7 +115,10 @@ class ArmTeleop:
         self.last_T = T_cam_ee.copy()
         self.last_seen = t
         pH0, RH0, pE0, RE0 = self.anchor
-        p = pE0 + tcfg.pos_scale * R_bc @ (T_cam_ee[:3, 3] - pH0)
+        # pos_axis_scale: 로봇 축(앞 x, 좌우 y, 위 z)별 추가 배율 (기본 1,1,1). 두 손이 한 화면을 나눠 쓰면
+        # 손이 좌우로 갈 여유가 좁아서 좌우만 더 키울 때 사용
+        axis = np.asarray(tcfg.get("pos_axis_scale", (1.0, 1.0, 1.0)), float)
+        p = pE0 + tcfg.pos_scale * axis * (R_bc @ (T_cam_ee[:3, 3] - pH0))
         floor = None
         dR = R_bc @ (T_cam_ee[:3, :3] @ RH0.T) @ R_bc.T
         if tcfg.get("rot_lock_closed", False) and g < .5:
@@ -181,6 +184,11 @@ def draw_grasp_guide(mj, model, data, scene, arm, guide):
         if gtype == mj.mjtGeom.mjGEOM_CAPSULE:
             mj.mjv_connector(geom, gtype, .002, foot, np.asarray(tcp, float))
         scene.ngeom += 1
+
+
+def mj_label(text: str, limit: int = 99) -> str:
+    """MuJoCo 라벨은 99 바이트까지 (넘으면 ValueError). UTF-8 바이트 기준으로 자르고 깨진 글자는 버림."""
+    return str(text).encode("utf-8")[:limit].decode("utf-8", "ignore")
 
 
 class SimScene:
@@ -275,7 +283,7 @@ class SimScene:
             pos = self.data.site_xpos[self.arms[self.active[0]].kin.site_id] + [0, 0, 0.15]
             self.mj.mjv_initGeom(geom, self.mj.mjtGeom.mjGEOM_LABEL, np.zeros(3), pos,
                                 np.eye(3).reshape(-1), np.array([1., 1., .2, 1.]))
-            geom.label = text
+            geom.label = mj_label(text)
             scene.ngeom = 1
             if self.guide:
                 for side in self.active:
