@@ -1,0 +1,45 @@
+# D415/D435i 단안 손 → 시뮬 PiPER(오른팔) IK → 실제 PiPER (piper_sdk, CAN).
+# 시뮬 설정(mono_d415_piper.yaml)은 그대로 쓰고, 실제 로봇 안전 한계만 추가한다.
+# 실제 카메라–로봇 base 보정은 없다: 손 이동 방향은 시뮬과 같은 상대(clutch) 매핑.
+extends: mono_d415_piper.yaml
+
+teleop:
+  # 카메라 축 → 로봇 base 축 (x 오른쪽, y 아래, z 앞 순서). 이 책상의 D435i: 손 오른쪽 → 로봇 오른쪽(-y),
+  # 화면 아래 → 로봇 뒤(-x, 조작자 쪽), 카메라에서 멀어짐 → 로봇 아래(-z). dry 에서 확인 (2026-11-30)
+  cam_axes_in_base: [-y, -x, -z]
+  # 손 pose 가 한 프레임에 이보다 크게 바뀌면 그 프레임을 버림 (시뮬 기본 45도 / 8 cm 보다 엄격)
+  max_jump_deg: 20
+  max_jump_m: 0.03
+  # 주먹 판정 (D435i 비스듬한 시점: 약지·새끼 굽힘이 작게 추정됨, 2026-11-30 dry/live 4개 세션 분석).
+  # 기본값 평균 .30 / 손가락별 .18 은 주먹 프레임 대부분을 손가락별 조건에서 놓침. 편 손은 평균 p95 .09~.11
+  # 파지 = 엄지 빼고 네 손가락만 움켜쥐기 (양팔과 같은 동작, 2026-11-30)
+  fist: {close_mean: 0.22, open_mean: 0.14, min_finger: 0.08, thumb_fold: 0.0}
+
+robot_real:
+  arm: right                    # 시뮬 팔 (cfg.arms 의 키) = 손 side
+  can: can_slave                # Cashier piper_set.sh 의 follower CAN 이름 (USB 1-9)
+  base_body: right_base_link
+  rate_hz: 200                  # 명령 스레드
+  controller_speed_pct: 50      # 컨트롤러 MOVE J 속도 상한 (이중 안전. 궤적은 브리지가 만듦)
+  max_joint_speed_dps: 20       # 손 추종 관절 속도 상한 (deg/s)
+  max_joint_acc_dps2: 150
+  travel_speed_dps: 15          # 홈/휴식 이동 최고 관절 속도 (min-jerk)
+  travel_acc_dps2: 60
+  travel_min_z: 0.03            # 이동 경로에서 팔 링크·TCP 의 base 기준 최저 높이 [m]
+  max_target_step_deg: 8        # 한 프레임 목표 관절 변화 상한 → 넘으면 거부 + 일시정지
+  max_lag_deg: 20               # 목표-실측 차이 상한 → 넘으면 거부 + 일시정지
+  max_follow_err_deg: 8         # 보낸 명령-실측 차이 상한 → 넘으면 FAULT (로봇이 안 따라옴), 목표 = 실측
+  mode_refresh_hz: 5            # MotionCtrl_2(CAN, MOVE J) 재전송 주기
+  max_ik_err_m: 0.02
+  joint_margin_deg: 3           # 추종 목표는 SDK 관절 한계에서 3도 안쪽
+  gripper_open_mm: 83           # g=1 개구. can_slave grip-test 최대 84.4 mm (2026-11-30), 1 mm 여유
+  gripper_effort: 1000          # 0.001 N·m 단위 (Cashier 와 같음)
+  gripper_speed_mm_s: 100
+  ready: home                   # home | current
+  rest_q_deg: [0.0, 0.5, 0.0, 4.0, 5.0, -8.0]
+  arrive_tol_deg: 2.0
+  arrive_timeout_s: 10
+  feedback_stale_s: 0.5
+  disable_on_exit: true
+  # 로봇 base 좌표(m, 앞 +x, 왼쪽 +y, 위 +z, base 바닥 = 테이블 면) 기준 TCP 허용 범위
+  workspace_base: {x: [0.10, 0.55], y: [-0.35, 0.35], z: [0.05, 0.45], max_reach: 0.60}

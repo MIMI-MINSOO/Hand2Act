@@ -3,8 +3,13 @@
 Each hand has its own association, PnP, palm reference, fist gripper and arm anchor.
 Per-hand pause without a keyboard: straight fingers with the thumb tucked under the
 palm stop that arm; showing the thumb resumes it from where it stopped.
-Simulation only. Depth, if recorded, is saved for evaluation and never used here.
+Depth, if recorded, is saved for evaluation and never used here.
 Keys: Space start/pause, R reset, [ ] position scale, , . rotation scale, Y yaw-only/full, Q quit.
+
+Optional --robot dry|live: real PiPER arms follow the simulated IK joints (apps.robot_link,
+robot.piper_real; right = can_slave, left = can_master by default, E = controller e-stop).
+Without --control-frame the camera->robot axes come from teleop.cam_axes_in_base and the
+free viewer is used (no table frame, no z report).
 """
 
 from __future__ import annotations
@@ -24,16 +29,19 @@ import cv2
 import numpy as np
 
 from ..config import add_config_args, load_config
-from ..core.geometry import make_T
+from ..core.geometry import make_T, parse_axes
 from ..core.landmarks import PALM
 from ..core.lifting import HandModel
 from ..core.realsense_mono import RealSenseColor, RecordedColor
 from ..core.tracker import HandTracker
 from ..pipeline import HIGH_REPROJ, NO_HAND, PNP_FAIL, FrameProcessor
-from ..robot.palm_fist import GripHold, PalmFistController, SteadyPalm, ThumbPause
+from ..robot.palm_fist import GripHold, PalmFistController, SteadyPalm, ThumbPause, thumb_out_2d
+from ..robot.piper_real import RobotAbort
 from ..viz import draw_frame, put_lines
 from .camera_preview import CameraPreview, normalize_key
 from .mono_realsense import _distribution, _invoking_owner, _write_depth, load_control_frame
+from .robot_link import (all_ready, any_faulted, command_robot, command_robots, pair_guard, robot_fields,
+                         start_robots)
 from .session_report import start_report
 from .sim_camera_view import view_aligned_control_rotation
 from .teleop import SimScene, in_grasp
@@ -151,7 +159,13 @@ class HandChannel:
         self.proc = FrameProcessor(cfg, intr, model)
         self.palm = PalmFistController(cfg.retarget, fist=cfg.teleop.get("fist"))
         self.palm.set_reference(model)                     # no open-hand calibration wait
-        self.thumb = ThumbPause(**cfg.teleop.get("thumb_pause", {}))
+        thumb = dict(cfg.teleop.get("thumb_pause") or {})
+        self.thumb_enabled = bool(thumb.pop("enabled", True))      # false: 엄지 숨김 정지를 쓰지 않음
+        self.thumb_measure = str(thumb.pop("measure", "lateral"))  # lateral: 3D thumb_lateral, image: thumb_out_2d
+        if self.thumb_measure not in ("lateral", "image"):
+            raise ValueError(f"teleop.thumb_pause.measure must be lateral or image, got {self.thumb_measure!r}")
+        self.thumb = ThumbPause(**thumb)
+        self.thumb_value = np.nan
         self.stopped = False
         self.hold = GripHold()
         steady = cfg.teleop.get("steady_palm")
@@ -192,7 +206,10 @@ class HandChannel:
             self.active = True
             self.arm.reanchor()
         g = out.gripper if valid else np.nan
-        self.stopped = bool(valid and self.thumb.update(t, self.palm.max_curl, self.palm.thumb_lateral, g))
+        self.thumb_value = (np.nan if not valid else thumb_out_2d(det.uv) if self.thumb_measure == "image"
+                            else self.palm.thumb_lateral)       # NaN (옆으로 선 손바닥) → 상태 안 바뀜
+        self.stopped = bool(valid and self.thumb_enabled
+                            and self.thumb.update(t, self.palm.max_curl, self.thumb_value, g))
         T_ee = out.T_camera_ee if valid else NAN4
         rejected = False
         if valid and self.steady is not None:
@@ -231,6 +248,7 @@ class HandChannel:
                 "palm_residual": self.steady.residual if valid and self.steady else np.nan, "gripper": g,
                 "fist_score": out.fist_score if valid else np.nan, "paused": self.thumb.paused,
                 "thumb_lateral": self.palm.thumb_lateral if valid else np.nan,
+                "thumb_out_2d": thumb_out_2d(det.uv) if det is not None else np.nan,
                 "max_curl": self.palm.max_curl if valid else np.nan,
                 "uv": r.uv if det is not None else np.full((21, 2), np.nan),
                 "kp3d_camera": r.kp3d_cam if ok else np.full((21, 3), np.nan),
@@ -260,7 +278,8 @@ def main(argv=None):
     p.add_argument("--fps", type=int, default=30)
     p.add_argument("--hand-model", required=True, help="right hand model")
     p.add_argument("--hand-model-left", help="left hand model (default: mirrored right model)")
-    p.add_argument("--control-frame", required=True, help="fixed table-frame JSON of the same camera")
+    p.add_argument("--control-frame", help="fixed table-frame JSON of the same camera "
+                   "(without it: teleop.cam_axes_in_base mapping and free viewer)")
     p.add_argument("--ready-frames", type=int, default=15)
     p.add_argument("--kinematic", action="store_true", help="no physics")
     p.add_argument("--headless", action="store_true")
@@ -269,7 +288,16 @@ def main(argv=None):
     p.add_argument("--max-frames", type=int)
     p.add_argument("--no-report", action="store_true", help="skip the automatic video/z report after recording")
     p.add_argument("--out", default="data/bimanual_d415")
+    p.add_argument("--robot", choices=["dry", "live"],
+                   help="real PiPER arms follow the simulated IK joints. dry: read-only; live: typed 'yes'")
+    p.add_argument("--robot-arms", choices=["both", "right", "left"], default="both")
+    p.add_argument("--robot-can-right", help="CAN of the right arm (default robot_real.arms.right.can)")
+    p.add_argument("--robot-can-left", help="CAN of the left arm (default robot_real.arms.left.can)")
+    p.add_argument("--robot-ready", choices=["home", "current"])
+    p.add_argument("--robot-keep-enabled", action="store_true", help="leave torque on at exit")
     a = p.parse_args(argv)
+    if a.robot == "live" and (a.replay or a.headless):
+        p.error("--robot live needs a live camera and the manual Space start: drop --replay/--headless")
     if a.record_depth and (a.replay or not a.record):
         p.error("--record-depth needs a live camera and --record")
     if a.ready_frames < 1:
@@ -299,6 +327,7 @@ def main(argv=None):
     separate = not a.headless and sys.platform == "darwin"
     rows, pending, latencies, depth_jobs = [], [], [], deque()
     running, resets, channels = bool(a.replay or a.headless), 0, {}
+    links, guard, exit_info = {}, None, {"normal": False}
     host, numbers = [], []
     started = time.monotonic()
     try:
@@ -317,16 +346,28 @@ def main(argv=None):
                 (run / "depth_info.json").write_text(json.dumps(source.depth_info, indent=2), encoding="utf-8")
                 pool = ThreadPoolExecutor(max_workers=2)
                 stack.callback(pool.shutdown)
-            T = load_control_frame(cfg.resolve(a.control_frame), source.serial, intr, same_profile=False)
-            sim = SimScene(cfg, list(SIDES), physics=not a.kinematic, show_viewer=not a.headless,
-                           key_callback=pending.append, camera_view=(T, intr, cfg.teleop.camera_view))
+            if a.control_frame:
+                T = load_control_frame(cfg.resolve(a.control_frame), source.serial, intr, same_profile=False)
+                sim = SimScene(cfg, list(SIDES), physics=not a.kinematic, show_viewer=not a.headless,
+                               key_callback=pending.append, camera_view=(T, intr, cfg.teleop.camera_view))
+                R = view_aligned_control_rotation(T[:3, :3], sim.view_info)
+            else:                                          # 테이블 기준 없음: 설정의 카메라→로봇 축, 자유 시점
+                T = np.eye(4)
+                T[:3, :3] = R = parse_axes(cfg.teleop.cam_axes_in_base)
+                sim = SimScene(cfg, list(SIDES), physics=not a.kinematic, show_viewer=not a.headless,
+                               key_callback=pending.append)
             stack.callback(sim.close)
-            R = view_aligned_control_rotation(T[:3, :3], sim.view_info)
             session.update(T_control_camera=T.tolist(), R_sim_camera_control=R.tolist(), simulation_view=sim.view_info)
             tracker = stack.enter_context(HandTracker.from_config(cfg))
             associate = HandAssociator(float(cfg.teleop.hold_sec))
             channels = {s: HandChannel(s, cfg, intr, models[s], sim.arms[s], a.ready_frames)
                         for s in SIDES}
+            if a.robot:
+                sides = SIDES if a.robot_arms == "both" else (a.robot_arms,)
+                cans = {s: {"right": a.robot_can_right, "left": a.robot_can_left}[s] for s in sides}
+                links = start_robots(a.robot, cfg, sim, cans, stack, session, exit_info,
+                                     ready=a.robot_ready, keep_enabled=a.robot_keep_enabled)
+                guard = pair_guard(cfg, sim, links)
             preview = stack.enter_context(CameraPreview()) if separate else None
             log = stack.enter_context((run / "frames.jsonl").open("x", encoding="utf-8"))
             started, first, previous_t = time.monotonic(), None, None
@@ -338,6 +379,8 @@ def main(argv=None):
                 begin = time.monotonic_ns() if a.replay else packet.host_received_ns
                 first = packet.host_received_ns if first is None else first
                 t = (packet.host_received_ns - first) / 1e9
+                if a.replay and links:             # 로봇 스레드는 실시간 → 재생도 녹화 시각에 맞춤
+                    time.sleep(max(0., t - (time.monotonic() - started)))
                 host.append(packet.host_received_ns)
                 numbers.append(packet.frame_number)
                 dets = associate.update(t, tracker.detect_all(packet.image_bgr, t))
@@ -346,10 +389,25 @@ def main(argv=None):
                         c.restart()
                 overlap = len(dets) == 2 and palms_overlap(dets["right"], dets["left"])
                 side_rows = {s: channels[s].step(t, dets.get(s), running, R, overlap) for s in SIDES}
+                if links:
+                    enabled = {s: running and channels[s].active for s in links}
+                    states = {s: side_rows[s]["state"] for s in links}
+                    if guard is not None:
+                        command_robots(links, guard, enabled, states)
+                    else:
+                        for s, link in links.items():
+                            command_robot(link, enabled[s], states[s])
+                    if running and any_faulted(links):
+                        running = False
+                        for c in channels.values():
+                            c.reset()
+                        print("robot FAULT → 정지 (q 로 종료 후 원인 확인)", flush=True)
                 status = ("RUN" if running else "SPACE to start") + f" scale {cfg.teleop.pos_scale:.2f} rot {cfg.teleop.rot_scale:.2f} {cfg.teleop.get('rot_mode', 'full')} | " + \
                     "  ".join(c.status + (" GRASP" if sim.guide and in_grasp(sim.model, sim.data, c.arm, sim.guide) else "")
                               for c in channels.values()) + (" | HANDS OVERLAP" if overlap else "")
-                sim.set_status(status)
+                robot_line = "  ".join(f"ROBOT {s[0].upper()}:{link.bridge.short_status()} {link.result}"
+                                       for s, link in links.items())
+                sim.set_status(f"{robot_line} | {status}" if links else status)   # 라벨 99바이트: 로봇 상태를 앞에
                 sim.step(t - previous_t if a.replay and previous_t is not None else None)
                 previous_t = t
                 latencies.append((time.monotonic_ns() - begin) / 1e6)
@@ -358,6 +416,8 @@ def main(argv=None):
                        "pos_scale": float(cfg.teleop.pos_scale), "rot_scale": float(cfg.teleop.rot_scale), "rot_mode": cfg.teleop.get("rot_mode", "full"), "side_corrected": associate.corrected, "sim_reset_count": resets,
                        "sim_qpos": sim.data.qpos.copy()}
                 row.update({f"{k}_{s}": v for s in SIDES for k, v in side_rows[s].items()})
+                if links:
+                    row.update(robot_fields(links, suffix=True))
                 rows.append(row)
                 meta = {"frame_number": packet.frame_number, "sensor_timestamp_ms": packet.sensor_timestamp_ms,
                         "timestamp_domain": packet.timestamp_domain, "host_received_ns": packet.host_received_ns,
@@ -383,10 +443,13 @@ def main(argv=None):
                         if s in dets:
                             vis = draw_frame(vis, intr, channels[s].result, models[s].palm, hud=False)
                             c = channels[s]
-                            word = f"{s.upper()} {'PAUSE' if c.stopped else ('RUN' if c.active else '')} thumb {c.palm.thumb_lateral:.2f}"
+                            word = f"{s.upper()} {'PAUSE' if c.stopped else ('RUN' if c.active else '')} thumb {c.thumb_value:.2f}"
                             cv2.putText(vis, word, tuple(np.rint(dets[s].uv[0]).astype(int).tolist()),
                                         cv2.FONT_HERSHEY_SIMPLEX, .8, (255, 80, 0) if s == "left" else (0, 80, 255), 2)
-                    put_lines(vis, [status, "thumb under palm = PAUSE | SPACE all  R reset  [ ] scale  , . rot  Y yaw/full  Q quit"], scale=.55)
+                    put_lines(vis, [status] + ([robot_line] if links else []) +
+                              [("thumb under palm = PAUSE" if channels["right"].thumb_enabled else "hand out of view = that arm holds")
+                               + " | SPACE all  R reset  [ ] scale  , . rot  Y yaw/full  Q quit"
+                               + ("  E robot E-STOP" if links else "")], scale=.55)
                     if preview is not None:
                         pending.extend(preview.show(vis))
                     else:
@@ -396,15 +459,28 @@ def main(argv=None):
                     key = pending.pop(0)
                 if key in (27, 256, ord("q"), ord("Q")) or not sim.running:
                     break
-                if key == 32:
-                    running = not running and any(c.ready for c in channels.values())
+                if key in (ord("e"), ord("E")) and links:
+                    for link in links.values():
+                        link.bridge.estop()
+                    running = False
                     for c in channels.values():
                         c.reset()
+                if key == 32:
+                    if links and not running and (any_faulted(links) or not all_ready(links)):
+                        print("robot not ready (" + ", ".join(f"{s}: {l.bridge.mode}" for s, l in links.items())
+                              + "); start blocked", flush=True)
+                    else:
+                        running = not running and any(c.ready for c in channels.values())
+                        for c in channels.values():
+                            c.reset()
                 if key in (ord("r"), ord("R")):
                     sim.reset()
                     running, resets = False, resets + 1
                     for c in channels.values():
                         c.reset()
+                    for link in links.values():
+                        if link.bridge.move_to(np.degrees(link.arm.home), link.rcfg["gripper_open_mm"]):
+                            print(f"robot {link.side}: moving to the home pose; SPACE after it arrives", flush=True)
                     print("simulation reset: SPACE to start", flush=True)
                 if key in (ord("y"), ord("Y")):
                     cfg.teleop["rot_mode"] = "full" if cfg.teleop.get("rot_mode") == "yaw" else "yaw"
@@ -423,11 +499,15 @@ def main(argv=None):
                     for c in channels.values():
                         c.arm.reanchor()                   # no jump when the scale changes
                     print(f"pos_scale {cfg.teleop.pos_scale:.2f}", flush=True)
+            exit_info["normal"] = True     # q·창 닫기·끝 (Ctrl+C·예외는 여기 오지 않음)
         for job in depth_jobs:
             job.result()
         session["status"] = "finished"
     except KeyboardInterrupt:
         session["status"] = "interrupted"
+    except RobotAbort as exc:
+        session.update(status="robot_aborted", error=str(exc))
+        print(f"[robot] 중단: {exc}", flush=True)
     except Exception as exc:
         session.update(status="error", error=f"{type(exc).__name__}: {exc}")
         raise
@@ -442,7 +522,8 @@ def main(argv=None):
             "host_receive_to_pose_and_sim_ms": _distribution(latencies),
             **{s: {"valid_frames": int(sum(r[f"valid_{s}"] for r in rows)),
                    "label_mismatch_frames": int(sum(r[f"label_{s}"] not in ("", s) for r in rows)),
-                   "updates": c.updates, "ik_converged": c.converged} for s, c in channels.items()}}
+                   "updates": c.updates, "ik_converged": c.converged} for s, c in channels.items()},
+            "robot": {s: l.bridge.summary() for s, l in links.items()} or None}
         for s, c in channels.items():
             c.palm.save(run / f"palm_plane_{s}.json")
         if rows:
@@ -452,7 +533,7 @@ def main(argv=None):
             for path in run.rglob("*"):
                 os.chown(path, *owner, follow_symlinks=False)
         print(json.dumps(session["summary"], indent=2), flush=True)
-        if a.record and not a.replay and not a.no_report and rows:
+        if a.record and not a.replay and not a.no_report and rows and a.control_frame:
             start_report(run, owner)
     return run
 

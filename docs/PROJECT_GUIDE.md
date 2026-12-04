@@ -85,6 +85,8 @@ helpers. The assumed base is at z=0.75 m with yaw=pi; home TCP is (0.35, 0, 0.90
 pointing down. This does not restore the missing WeGo CAD layout. Source provenance
 and model copies stay ignored, existing outputs are refused, and the initial
 setting uses pos_scale=1.0/rot_scale=0 (demo arm stays 0.5). Original dual/B1 paths remain.
+Relative teleop position: `p = p0 + pos_scale * pos_axis_scale * (R_base_camera @ dhand)`; `pos_axis_scale` is per robot-base axis (default [1, 1, 1]; real bimanual PiPER [1, 1.5, 1]).
+Bimanual thumb pause: `teleop.thumb_pause.measure` = `lateral` (3D thumb_lateral, default) or `image` (`palm_fist.thumb_out_2d`: thumb tip outside the index-MCP line in index-to-pinky MCP units, NaN for an edge-on palm); `release_straight` sets the finger-curl limit for resuming (default = `straight`).
 
 With a fixed control frame, the mono NERO app can modify a fresh in-memory MjSpec
 for a virtual layout, preserving generated files. The base is placed on the
@@ -165,6 +167,28 @@ rotation changes do not create independent orientation accuracy evidence.
 Different TCP origins also prevent interpreting between-method position distance
 as accuracy. With no independent reference or labeled repeated trials, winner is
 explicitly unset; IK residual and moving-frame step statistics are not hand error.
+
+## Real PiPER bridge (M5; hardware motion untested)
+`robot.piper_real` sends the **simulated IK joints** of the configured arm to a physical PiPER through
+`piper_sdk` 0.6.x over CAN (`mono_realsense --robot dry|live`, `configs/mono_d415_piper_real.yaml`). It
+does not add a camera–robot calibration: hand motion keeps the relative clutch mapping of the simulation.
+- Joint mapping: sim rad → deg unchanged. `assets/piper` (agx_arm_urdf) and the Cashier
+  `piper_description.urdf` give identical FK rotation (0°); the real controller's flange position matches
+  sim FK within 3.6 mm (`can_slave`, 2026-11-30). Gripper `g∈[0,1]` → `g·gripper_open_mm` (0.001 mm units).
+- A 200 Hz thread streams `JointCtrl`/`GripperCtrl`. Tracking follows the latest accepted target with
+  per-joint speed/acceleration limits; home/rest moves are joint-space lines with min-jerk timing whose path
+  is checked with sim FK first (`travel_min_z`), and start only after tracking has decelerated. Late ticks
+  are dropped, not caught up; a final per-tick guard refuses to send any command step above the speed limit.
+  The controller target is set to the measured pose before and during enable.
+- Normal quit (`q`) moves to rest and disables after arrival; Ctrl+C or an exception holds in place and asks
+  in the terminal before moving to rest or disabling.
+- Rejected targets (workspace box in the robot base frame, IK error, per-frame step, target–measured lag)
+  revert the simulated arm to the last sent joints and re-anchor, so sim and robot never diverge silently.
+  Abnormal `arm_status`, stale feedback or another program commanding the bus stop or refuse control.
+- `dry` connects passively (no frames sent) and never enables; `live` needs a typed `yes`, the manual
+  Space gate, and leaves torque on unless the rest pose is reached or the operator confirms.
+- Recorded `robot_*` fields keep target, streamed command and measured joints separate; host monotonic ns
+  for the robot state is `robot_state_ns`.
 
 ## Common failure cases
 Wrong printed square length silently changes metric scale; mismatched ChArUco IDs corrupt correspondences; unsupported RealSense distortion model corrupts reprojection; moving board with unsynced cameras corrupts stereo extrinsics; resize/crop invalidates K; low corner coverage and blurry views weaken calibration; sensor timestamps across cameras may be incomparable.

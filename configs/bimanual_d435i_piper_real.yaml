@@ -1,0 +1,76 @@
+# D435i 한 대로 양손 → 시뮬 PiPER 양팔 IK → 실제 PiPER 양팔 (piper_sdk, CAN).
+# 팀원의 양손 시뮬 설정(bimanual_d415_piper.yaml: 손목 yaw 회전, 주먹 동안 방향 고정, steady_palm,
+# 엄지 숨기면 그 팔 정지)을 그대로 쓰고, 이 책상 카메라 방향과 실제 로봇 안전 한계만 바꾼다.
+# 카메라–로봇 base 보정은 없다 (상대 clutch 매핑). --control-frame 없이 쓰면 cam_axes_in_base 로 축 매핑.
+extends: bimanual_d415_piper.yaml
+
+teleop:
+  cam_axes_in_base: [-y, -x, -z]   # 이 책상 D435i (한 팔 dry 에서 확인): 손 오른쪽 → 로봇 오른쪽, 화면 위 → 로봇 앞
+  # 손 이동량 × pos_scale = 로봇 TCP 이동량 (실행 중 [ ] 로 ±0.25, 0.25~4). 1.0 첫 live (bi_..._231033):
+  # 2 s 구간 시뮬 목표/손 0.98, 실제/손 0.88, 0.5 s 는 0.57 (속도 제한으로 늦게 따라옴) → 2배 + 속도 제한 완화
+  pos_scale: 2.0
+  # 좌우(로봇 y)만 1.5배 더 → 좌우 3배. 2026-12-01 bi_..._235520: 손이 카메라 13~29 cm 로 가까워 화면 가로가 실제
+  # 약 30 cm, 두 손이 반씩 쓰니 손마다 좌우 여유 ~10 cm → 두 팔 TCP 가 0.28 m 보다 가까워지지 못함
+  # (관절·작업공간·충돌 검사 한계는 한 번도 안 걸림)
+  pos_axis_scale: [1.0, 1.5, 1.0]
+  max_speed: 0.5                   # [m/s] 목표 속도 상한 (시뮬 0.8, 첫 live 0.3)
+  max_rot_speed_deg: 60            # 손목 회전 목표 속도 상한 (시뮬 120)
+  max_jump_deg: 20
+  max_jump_m: 0.03
+  # 파지 = 엄지 빼고 네 손가락만 움켜쥐기 (thumb_fold 0: 엄지 조건 없음). 2026-11-30 사용자 요청:
+  # 엄지를 접는 주먹이 엄지 숨김 정지로 오인됨. bi_..._234059 재계산: 닫힘 오른손 14→17, 왼손 6→8 회
+  fist: {close_mean: 0.22, open_mean: 0.14, min_finger: 0.08, thumb_fold: 0.0}
+  # 엄지 숨김 정지는 끔 (2026-12-01 사용자 요청): 팔을 멈추려면 그 손을 화면 밖으로 뺌 (손이 사라지면 그 팔 정지,
+  # 다시 보이면 0.5 s 뒤 현재 팔 자세에서 이어짐). 다시 켜려면 enabled: true. 아래 값은 켰을 때의 기준.
+  # measure image = 이미지에서 엄지 끝이 검지 관절 선 바깥으로 나온 정도
+  # (검지~새끼 관절 간격 단위). 2026-12-01 두 세션·양손 48 프레임 눈으로 라벨: 숨김 -.12~+.31, 보임 .44 이상
+  # (검지에 붙인 엄지 .71~.77). 3D lateral 은 숨김 ~.19/보임 .23~ 로 겹치고 손마다 달라서 왼손 정지가 안 걸리고
+  # (숨김 .11~.19 > .10) 오른손은 엄지를 내밀어도 .26~.31 로 재개(.25)가 아슬아슬했음 (bi_20261201_001136)
+  # release_straight .35: 왼손은 편 손도 굽힘 .14~.31 → .18 이면 엄지를 내밀어도 재개 안 됨 (001136 왼팔 47% → 30%,
+  # 000359 96% → 5%, 234059 58% → 11% 정지, 재계산)
+  thumb_pause: {enabled: false, measure: image, tuck: 0.25, out: 0.45, straight: 0.18, release_straight: 0.35, dwell_sec: 0.40}
+
+robot_real:
+  base_body: right_base_link       # arms 에서 팔별로 덮어씀
+  rate_hz: 200
+  controller_speed_pct: 50
+  max_joint_speed_dps: 35          # 첫 live 20 → scale 2 에서 늦게 따라오지 않게
+  max_joint_acc_dps2: 250
+  travel_speed_dps: 15
+  travel_acc_dps2: 60
+  travel_min_z: 0.03
+  max_target_step_deg: 8
+  max_lag_deg: 20
+  max_follow_err_deg: 8
+  mode_refresh_hz: 5
+  max_ik_err_m: 0.02
+  joint_margin_deg: 3
+  gripper_open_mm: 70
+  gripper_effort: 1000
+  gripper_speed_mm_s: 100
+  ready: home
+  rest_q_deg: [0.0, 0.5, 0.0, 4.0, 5.0, -8.0]
+  arrive_tol_deg: 2.0
+  arrive_timeout_s: 10
+  feedback_stale_s: 0.5
+  disable_on_exit: true
+  # 두 팔 충돌 검사: 사용자 요청으로 끔 (2026-11-30, 실물 base 간격이 시뮬 0.466 m 보다 넓음).
+  # 다시 켜려면 pair_min_dist_m: 0.12 + pair_base_spacing_m 에 실물 두 base 중심 사이 거리 [m]
+  pair_min_dist_m: 0
+  pair_base_spacing_m: null
+  # 팔별: CAN (2026-11-30 사용자 확인: can_slave = 오른팔, can_master = 왼팔), base, 작업공간.
+  # 작업공간은 두 팔 같은 ±0.35 m (충돌 검사를 끄면서 상대 팔 쪽 0.30 m 제한도 해제)
+  arms:
+    right:
+      can: can_slave
+      base_body: right_base_link
+      # grip-test (2026-11-30, 0점 보정 후): 0 mm → -1.0, 100 mm 명령 → 84.4 mm 에서 기계적 끝. 1 mm 여유
+      gripper_open_mm: 83
+      workspace_base: {x: [0.10, 0.55], y: [-0.35, 0.35], z: [0.05, 0.45], max_reach: 0.60}
+    left:
+      can: can_master
+      base_body: left_base_link
+      # 0점 보정 전: 0 mm 에서 덜 닫힘, 70 mm 에서 53.4 mm. grip-zero 후 grip-test (2026-11-30):
+      # 0 mm → -0.2, 100 mm 명령 → 84.7 mm 에서 기계적 끝. 1 mm 여유
+      gripper_open_mm: 83
+      workspace_base: {x: [0.10, 0.55], y: [-0.35, 0.35], z: [0.05, 0.45], max_reach: 0.60}

@@ -97,14 +97,35 @@ class GripHold:
         return t < self.settle_until or (moving and t - self.since <= self.max_hold_sec)
 
 
+def thumb_out_2d(uv, min_width=.30):
+    """Image-plane thumb position across the palm: 0 = on the index-MCP line, 1 = index-to-pinky
+    MCP spacing outside it (thumb side), negative = under the palm. NaN for an edge-on palm.
+
+    From above, a thumb tucked under the palm is hidden and MediaPipe puts its tip near/inside the
+    index knuckle; a visible thumb, even lying against the index, is outside. 2026-12-01, 48
+    hand-labeled frames of two sessions, both hands: hidden -.12..+.31, visible >= .44 (relaxed
+    against the index .71-.77). The 3D thumb_lateral overlapped there and differed per hand.
+    """
+    q = np.asarray(uv, float)
+    across = q[17] - q[5]
+    width2 = float(across @ across)
+    length = np.linalg.norm(q[9] - q[0])
+    if not np.isfinite(width2) or length < 1e-9 or np.sqrt(width2) < min_width * length:
+        return np.nan
+    return float(-(q[4] - q[5]) @ across / width2)
+
+
 class ThumbPause:
     """Straight fingers + thumb tucked under the palm = paused; thumb out = active.
 
     Only a straight hand can change the state: in a fist the thumb is hidden anyway.
     """
 
-    def __init__(self, tuck=.35, out=.42, straight=.20, dwell_sec=.20):
+    def __init__(self, tuck=.35, out=.42, straight=.20, dwell_sec=.20, release_straight=None):
         self.tuck, self.out, self.straight, self.dwell_sec = tuck, out, straight, dwell_sec
+        # 재개(엄지 내밂)에 허용하는 손가락 굽힘. None = straight 와 같음. 2026-12-01 왼손은 편 손도 굽힘
+        # .14~.31 이라 .18 기준에선 엄지를 내밀어도 재개가 거의 안 됨 (bi_20261201_001136)
+        self.release_straight = straight if release_straight is None else release_straight
         self.reset()
 
     def reset(self):
@@ -114,8 +135,10 @@ class ThumbPause:
         """-> True while the arm must not move (also during the confirm dwell)."""
         if self.paused and gripper < .5 and t - self.paused_at < .6:
             self.paused, self.since = False, None          # it was the start of a grasp
-        straight = max_curl <= self.straight
-        want = straight and (lateral >= self.out if self.paused else lateral <= self.tuck)
+        if self.paused:
+            want = max_curl <= self.release_straight and lateral >= self.out
+        else:
+            want = max_curl <= self.straight and lateral <= self.tuck
         if not want:
             self.since = None
         elif self.since is None:
