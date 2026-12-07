@@ -190,6 +190,17 @@ does not add a camera–robot calibration: hand motion keeps the relative clutch
 - Recorded `robot_*` fields keep target, streamed command and measured joints separate; host monotonic ns
   for the robot state is `robot_state_ns`.
 
+## Submission entry points
+
+`scripts/build_submission.py` packages the current `handdata` source, tracked configs, PiPER assets,
+MediaPipe task/license, tests, dependency files and selected public observations. The single entry point
+is `run_submission.py`: default saved-state simulation playback, `track` for RGB-to-physics, `robot-dry`
+for the unchanged real bridge using both Echo drivers (`CAN none`, no transmissions). Physical
+`robot-check`/`robot-camera-dry`/`robot-live` modes use Linux SocketCAN; live retains the existing typed
+confirmation and manual Space gate. `--plan` opens no devices. File provenance is in the SHA-256 manifest.
+The latest real episode lacks RGB PNGs, so re-tracking uses an explicitly labeled older 120-frame clip;
+saved-state playback is not re-estimation or real-robot command replay. See `submission/README_FULL.md`.
+
 ## Common failure cases
 Wrong printed square length silently changes metric scale; mismatched ChArUco IDs corrupt correspondences; unsupported RealSense distortion model corrupts reprojection; moving board with unsynced cameras corrupts stereo extrinsics; resize/crop invalidates K; low corner coverage and blurry views weaken calibration; sensor timestamps across cameras may be incomparable.
 

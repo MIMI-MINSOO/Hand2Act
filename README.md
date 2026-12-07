@@ -36,6 +36,16 @@ py -3.12 -m venv .venv
 ```
 MediaPipe 모델(`assets/hand_landmarker.task`)은 처음 실행할 때 자동으로 받습니다.
 
+## 전체 제출용 실행 묶음
+
+시뮬레이션과 실제 PiPER 제어를 포함하는 ZIP: [실행 방법과 포함 파일](submission/README_FULL.md).
+바로 받을 수 있는 검증본: [제출 ZIP과 체크섬](submission/releases/README.md).
+`.venv/bin/python scripts/build_submission.py`로 `dist/`에 만듭니다.
+`run_submission.py` 기본 모드는 최신 에피소드의 저장된 MuJoCo 궤적 재생, `--mode track`은 RGB 120프레임
+재추적, `--mode robot-dry`는 실제 브리지 경로의 무장치 Echo 검증입니다. 실제 CAN 제어 소스/설정과 Linux
+`robot-check`/`robot-camera-dry`/`robot-live` 진입점도 포함합니다. 기본 실행은 하드웨어를 열지 않습니다.
+이전 시뮬 전용 묶음은 [별도 안내](submission/README.md)를 참고합니다.
+
 ## D415 RGB 단안 경로
 
 `mono_realsense`는 serial로 **color 스트림만** 열고, 활성 profile의 factory

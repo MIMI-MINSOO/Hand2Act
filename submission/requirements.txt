@@ -1,0 +1,6 @@
+# Saved-trajectory MuJoCo playback; no camera, MediaPipe or robot SDK needed.
+numpy==2.5.5
+scipy==1.18.1
+opencv-python==5.1.0.95
+mujoco==4.1.0
+pyyaml==6.0.4
