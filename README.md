@@ -61,7 +61,7 @@ stereo extrinsic, 런타임 보드 pose, 실제 로봇 드라이버는 사용하
 ```sh
 H2A_SDK="$PWD/results/realsense_sdk_2_59_2/build_make/Release"
 sudo env PYTHONPATH="$H2A_SDK" .venv/bin/python -m handdata.apps.mono_realsense \
-  --serial 816612060658 --probe-only --headless --duration 10 --record
+  --serial <D415_SERIAL> --probe-only --headless --duration 10 --record
 ```
 
 기본 profile은 640x480@30이며 `--width`, `--height`, `--fps`로 변경합니다.
@@ -76,7 +76,7 @@ RGB 검사가 통과하면 **MediaPipe 0번(wrist)–9번(middle MCP)** 길이�
 
 ```sh
 sudo env PYTHONPATH="$H2A_SDK" .venv/bin/python -m handdata.apps.mono_realsense \
-  --serial 816612060658 --wrist-middle 0.09 --duration 20 --record
+  --serial <D415_SERIAL> --wrist-middle 0.09 --duration 20 --record
 ```
 
 포함된 demo arm으로 상대 teleoperation을 확인합니다. macOS의 보이는 MuJoCo
@@ -89,7 +89,7 @@ viewer는 `mjpython`이 필요합니다. macOS에서는 OpenCV GUI 충돌을 피
 
 ```sh
 sudo env PYTHONPATH="$H2A_SDK" .venv/bin/mjpython -m handdata.apps.mono_realsense \
-  --serial 816612060658 --wrist-middle 0.09 --sim --record
+  --serial <D415_SERIAL> --wrist-middle 0.09 --sim --record
 ```
 
 MuJoCo 창(또는 카메라 창)에서 `q`/Esc로 종료합니다. 보이는 live simulation은
@@ -121,7 +121,7 @@ Space를 다시 누르면 일시정지합니다. 손을 0.4초 넘게 놓치면 
   --nero-dir results/nero_official_20261130/mujoco/agilex_arm/agilex_nero \
   --source-commit f8cd8b147c75d59e14f90fb0646770eefa268ed0
 sudo env PYTHONPATH="$H2A_SDK" .venv/bin/mjpython -m handdata.apps.mono_realsense \
-  --config configs/mono_d415_nero.yaml --serial 816612060658 \
+  --config configs/mono_d415_nero.yaml --serial <D415_SERIAL> \
   --wrist-middle 0.09 --sim --record
 ```
 
@@ -161,7 +161,7 @@ PnP를 공유하며, 새 방식이 독립적인 3D 정확도를 보장하지는 
 
 ```sh
 sudo env PYTHONPATH="$H2A_SDK" .venv/bin/mjpython -m handdata.apps.mono_realsense \
-  --config configs/mono_d415_nero.yaml --serial 816612060658 \
+  --config configs/mono_d415_nero.yaml --serial <D415_SERIAL> \
   --hand-model results/mono_d415_replays/mono_20261130_155646_atnu9ip9/hand_model.json \
   --control-frame results/d415_table_frame_20261130_7o6kg22r/control_frame.json \
   --method palm-fist --compare-methods --sim --record --set teleop.rot_scale=0.5
@@ -172,7 +172,7 @@ PiPER 큐브 쌓기(오른팔, 물리 시뮬레이션; NERO 대신 사용):
 ```sh
 H2A_SDK="$PWD/results/realsense_sdk_2_59_2/build_make/Release"
 sudo env PYTHONPATH="$H2A_SDK" .venv/bin/mjpython -m handdata.apps.mono_realsense \
-  --config configs/mono_d415_piper.yaml --serial 816612060658 \
+  --config configs/mono_d415_piper.yaml --serial <D415_SERIAL> \
   --hand-model results/mono_d415_replays/mono_20261130_155646_atnu9ip9/hand_model.json \
   --control-frame results/d415_table_frame_20261130_7o6kg22r/control_frame.json \
   --method palm-fist --sim --physics --record
@@ -192,7 +192,7 @@ depth 비교는 `--record-depth` 필요, 끄기 `--no-report`). 다시 만들기
 
 ```sh
 sudo env PYTHONPATH="$H2A_SDK" .venv/bin/mjpython -m handdata.apps.bimanual_realsense \
-  --serial 816612060658 \
+  --serial <D415_SERIAL> \
   --hand-model results/mono_d415_replays/mono_20261130_155646_atnu9ip9/hand_model.json \
   --control-frame results/d415_table_frame_20261130_7o6kg22r/control_frame.json \
   --record --record-depth

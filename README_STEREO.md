@@ -227,7 +227,7 @@ host `monotonic_ns`, measured rate/jitter and frame-number gaps.
 ```powershell
 .\.venv\Scripts\python.exe -m handdata.apps.realsense_probe --list-only
 .\.venv\Scripts\python.exe -m handdata.apps.realsense_probe `
-  --serial 841512070365 --serial 816612060658 `
+  --serial <D435I_SERIAL> --serial <D415_SERIAL> `
   --duration 10 --capture-count 12 --capture-every 20 `
   --out-dir calib/realsense_probe
 ```
