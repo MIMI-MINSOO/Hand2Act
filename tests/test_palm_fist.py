@@ -54,7 +54,7 @@ def test_occluded_back_of_hand_fist_closes_but_c_shape_and_pinch_do_not():
 
 
 def test_open_plane_reference_pose_does_not_follow_curling_fingertips(tmp_path):
-    cfg = load_config('configs/mono_d415_nero.yaml')
+    cfg = load_config('configs/mono_d415_piper.yaml')
     model = hand_model()
     T = random_pose(np.random.default_rng(42))
     controller = PalmFistController(cfg.retarget, calibration_frames=3)

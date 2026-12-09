@@ -1,4 +1,4 @@
-"""Camera-aligned virtual NERO placement; never physical robot calibration."""
+"""Camera-aligned virtual robot placement; never physical robot calibration."""
 
 from __future__ import annotations
 

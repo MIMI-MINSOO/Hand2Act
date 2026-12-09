@@ -1,4 +1,0 @@
--r requirements-tracking.txt
-piper-sdk==0.6.1
-# Hardware execution is Linux SocketCAN only. macOS simulation uses neither SDK.
-pyrealsense2==2.59.2.11152; sys_platform == "linux"

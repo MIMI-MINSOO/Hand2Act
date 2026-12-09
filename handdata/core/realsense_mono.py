@@ -6,7 +6,7 @@ never passed to hand tracking, PnP or teleoperation.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import time
 import sys
 import json
@@ -15,7 +15,17 @@ from pathlib import Path
 import numpy as np
 
 from .camera import Intrinsics, intrinsics_from_realsense
-from .realsense_stereo import CameraFrame
+
+
+@dataclass
+class CameraFrame:
+    serial: str
+    image_bgr: np.ndarray
+    frame_number: int
+    sensor_timestamp_ms: float
+    timestamp_domain: str
+    host_received_ns: int
+    metadata: dict = field(default_factory=dict)
 
 
 @dataclass

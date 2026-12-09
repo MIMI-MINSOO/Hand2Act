@@ -10,7 +10,7 @@ import pytest
 
 from handdata.apps import mono_realsense
 from handdata.core.realsense_mono import RealSenseColor
-from handdata.core.realsense_stereo import CameraFrame
+from handdata.core.realsense_mono import CameraFrame
 from handdata.core.geometry import make_T
 from handdata.pipeline import NO_BOARD, SIDE_MISMATCH
 from .synthetic import camera, detection, hand_model, random_pose
@@ -383,49 +383,6 @@ def test_palm_fist_records_paired_methods_and_comparison(monkeypatch, tmp_path):
     assert report["winner"] is None
     assert report["methods"]["palm_fist"]["labeled_holds"]["open_hold"]["gripper_label_agreement"] == 1.
     assert report["methods"]["palm_fist"]["ik"]["updates"] > 0
-
-
-def test_nero_input_right_changes_view_right_target_not_forward(monkeypatch, tmp_path):
-    from handdata.config import load_config
-    model = fake_camera_and_tracker(monkeypatch)
-    intr = camera(640, 480, 600.)
-    pose = random_pose(np.random.default_rng(11))
-
-    class Tracker:
-        def __enter__(self):
-            self.index = 0
-            return self
-
-        def __exit__(self, *_):
-            pass
-
-        def detect(self, image, t):
-            self.index += 1
-            T = pose.copy()
-            T[0, 3] += .0005 * self.index
-            return detection(model, intr, T)
-
-    monkeypatch.setattr(mono_realsense.HandTracker, "from_config", lambda cfg: Tracker())
-    saved = tmp_path / "hand.json"
-    model.save(saved)
-    # Same nominal D415/table axis orientation as the first-person scene.
-    from scipy.spatial.transform import Rotation
-    T = make_T(Rotation.from_euler("x", 25, degrees=True).as_matrix() @ np.diag([-1., 1., -1.]), [.05, .1, .6])
-    frame = tmp_path / "control.json"
-    frame.write_text(json.dumps({"serial": "FAKE_D415", "width": 640, "height": 480,
-                                 "intrinsics_K": intr.K.tolist(), "T_control_camera": T.tolist()}))
-    cfg = load_config('configs/mono_d415_nero.yaml')
-    if not cfg.resolve(cfg.robot.mjcf).exists():
-        pytest.skip('optional NERO scene absent')
-    run = mono_realsense.main(["--serial", "FAKE_D415", "--headless", "--sim", "--max-frames", "20",
-                              "--config", "configs/mono_d415_nero.yaml", "--control-frame", str(frame),
-                              "--hand-model", str(saved), "--out", str(tmp_path)])
-    session = json.loads((run / 'session.json').read_text())
-    data = np.load(run / 'poses.npz')
-    view = np.array(session['simulation_view']['T_sim_camera'])
-    delta = data['sim_target_pos_raw'][-1] - data['sim_target_pos_raw'][0]
-    assert delta @ view[:3, 0] > .004
-    assert abs(delta @ np.array(session['simulation_view']['robot_work_forward_sim'])) < 1e-4
 
 
 def test_optional_raw_depth_keeps_geometry_and_color_path(monkeypatch):

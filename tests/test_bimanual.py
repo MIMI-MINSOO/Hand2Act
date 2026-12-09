@@ -12,7 +12,7 @@ from handdata.apps import bimanual_realsense as bi
 from handdata.config import load_config
 from handdata.core.geometry import make_T, rot_angle
 from handdata.core.lifting import HandModel, PalmLifter, hand_points_in_palm_frame
-from handdata.core.realsense_stereo import CameraFrame
+from handdata.core.realsense_mono import CameraFrame
 from handdata.core.tracker import HandDetection
 from .synthetic import camera, detection, hand_model
 

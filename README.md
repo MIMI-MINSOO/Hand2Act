@@ -1,442 +1,244 @@
 # Hand2Act
 
-머리에 단 카메라(iPhone) 영상에서 맨손을 추적해 **로봇 base 기준 EE 위치·자세(6DoF) + 그리퍼 개폐(1)** 를
-metric으로 뽑아 로봇 데이터로 저장하는 파이프라인. [hand-control-robot](https://github.com/advaithdasu/hand-control-robot)
-구조를 기준으로 하되, teleop용 상대 매핑을 **PnP lifting 기반 절대 pose**로 바꿈.
+**RGB 카메라 1대로 맨손 동작을 추적해 로봇 action label(EE 6DoF + 그리퍼 1)을 만드는 시스템**
+
+서울과학기술대학교 컴퓨터 비전 텀프로젝트 · 팀 수제(手製): 박민수, 정수환, 정제유
+
+> 실험 데이터·영상과 개발 기록을 포함한 전체 개발 내역은 `full-dev` 브랜치에 있습니다.
+
+---
+
+## 1. 개요
+
+로봇 학습 데이터에서 가장 부족한 것은 사람이 시연한 **행동(action) 라벨**입니다. 지금은 이런 라벨을 모으려면 VR 기기나 depth·IMU 센서가 필요합니다.
+Hand2Act는 **일반 RGB 카메라 1대**만으로 손바닥의 3D 위치·자세(6DoF)와 그리퍼 개폐(1)를 복원합니다. 복원한 값으로 MuJoCo 시뮬레이션의 PiPER 로봇 양팔과 실제 PiPER 로봇을 실시간으로 조종합니다.
+
+- 깊이(거리)는 depth 센서 없이 **실측 손 크기 + 손바닥 PnP**로 구합니다.
+- RealSense D435i는 RGB 스트림만 제어에 씁니다. D435i의 depth는 실험 1에서 **비교 기준으로만** 기록합니다.
+
+## 2. 파이프라인
 
 ```
-iPhone(머리) ─▶ MediaPipe 2D 21kp ─▶ 손바닥 PnP (IPPE + LM) ─▶ T_cam_hand
-             └▶ ChArUco PnP ─────────────────────────────────▶ T_cam_board
-   T_base_ee = T_base_board · T_cam_board⁻¹ · T_cam_hand · (손가락 3D → pinch point, 축 대응)
-   gripper   = 엄지–검지 끝 3D 거리, 캘리브레이션 범위로 [0,1] 정규화
+RGB 1프레임 (RealSense D435i, 고정)
+  │
+  ├─ ① MediaPipe HandLandmarker ── 손 21개 2D 관절점 (+ 상대 깊이)
+  │
+  ├─ ② 손바닥 PnP ── 손목 + 손가락 뿌리 4개 = 5점 (실측 손 모델, mm)
+  │     cv2.solvePnPGeneric(SOLVEPNP_IPPE) → 자세 후보 2개
+  │     → 카메라 뒤 후보 제거
+  │     → 후보 선택: ① 재투영 오차 → ② 이전 프레임 회전 → ③ MediaPipe 손바닥 법선
+  │     → cv2.solvePnPRefineLM 으로 재투영 오차 최소화
+  │
+  ├─ ③ SteadyPalm (주먹 대응) ── 회전은 One Euro 필터로 부드럽게 → 위치 t만 다시 계산
+  │                             → 5점이 맞지 않는 프레임은 제외
+  │
+  ├─ ④ 그리퍼 ── 네 손가락 굽힘 평균으로 주먹 판정 (주먹 = 닫힘)
+  │
+  └─ ⑤ 로봇 제어 ── 상대(clutch) 매핑 → DLS IK → MuJoCo PiPER 양팔 / 실제 PiPER (CAN)
 ```
 
-| | 레퍼런스 (teleop) | 이 프로젝트 (데이터) |
+### 사용한 주요 OpenCV 함수
+
+| 단계 | 함수 | 위치 |
 |---|---|---|
-| 깊이 | 손 크기 비율 heuristic | 실측 손 모델 + 손바닥 PnP (metric) |
-| 손 크기 | 평균 손 | ChArUco 평면 역투영으로 사용자 손 실측 (또는 자) |
-| 기준 좌표 | calibration 대비 상대, clutch | 보드 = 로봇 base, 절대 좌표 |
-| 카메라 | 고정 | 머리 착용 → 매 프레임 보드 PnP로 ego-motion 상쇄 |
-| 필터 | One Euro (causal) | 실시간 One Euro + 오프라인 양방향 Savitzky–Golay |
+| ChArUco 보드 검출 | `cv2.aruco.CharucoDetector` | `handdata/core/board.py` |
+| 보드 / 손바닥 자세 후보 (IPPE) | `cv2.solvePnPGeneric(..., flags=cv2.SOLVEPNP_IPPE)` | `core/board.py`, `core/lifting.py` |
+| 자세 정밀화 (Levenberg–Marquardt) | `cv2.solvePnPRefineLM` | `core/board.py`, `core/lifting.py` |
+| 재투영 오차 | `cv2.projectPoints` | `core/camera.py` |
+| 픽셀 → 정규화 광선 | `cv2.undistortPoints` | `core/camera.py` |
+| 회전 벡터 ↔ 회전 행렬 | `cv2.Rodrigues` | `core/geometry.py` |
+| 카메라 내부 파라미터 보정 (웹캠 등) | `cv2.calibrateCamera` | `calib/intrinsics.py` |
 
-## 설치
+D435i는 공장 보정값(K, 왜곡 계수)을 RealSense SDK에서 그대로 읽어 씁니다 (`core/camera.py`의 `intrinsics_from_realsense`).
 
-Linux / macOS
-```bash
-python -m venv .venv && source .venv/bin/activate      # Python 3.10–3.12 권장
-pip install -r requirements.txt
-python -m pytest tests -q                               # 합성 데이터 테스트
+### 손바닥 자세 후보 선택 (`core/lifting.py`의 `select_solution`)
+
+손바닥 5점은 거의 한 평면에 있습니다. 그래서 IPPE는 기울기 크기는 같고 앞/뒤 방향만 반대인 **두 해**를 돌려줍니다.
+
+1. **재투영 오차:** 큰 쪽 오차가 작은 쪽의 3배를 넘고, 차이가 1 px를 넘으면 오차가 작은 해를 고릅니다.
+2. **시간 연속성:** 0.2초 안에 구한 이전 회전이 있으면, 그 회전과 각도 차이가 작은 해를 고릅니다. 이전 회전은 재투영 오차 6 px 이하인 프레임만 저장합니다.
+3. **MediaPipe 법선:** 이전 회전이 없으면, MediaPipe 상대 깊이로 만든 손바닥 법선과 방향이 더 비슷한 해를 고릅니다.
+
+### 주먹을 쥘 때 깊이가 튀는 문제 (`robot/palm_fist.py`의 `SteadyPalm`)
+
+5점 PnP에서는 기울기와 거리가 묶여 있습니다. 주먹을 쥐면 손가락 마디가 서로 가려 관절점이 몇 px 틀리고, 그 오차가 깊이 방향 수 cm 튐으로 커집니다.
+
+- 회전을 쿼터니언 One Euro 필터로 부드럽게 합니다. 차단 주파수는 편 손 1.0 Hz, 주먹 0.3 Hz입니다.
+- 그 회전을 고정한 채 위치 t만 선형 최소제곱으로 다시 풉니다.
+- 잔차가 손 길이의 15%를 넘는 프레임은 버립니다(최대 8프레임 연속).
+- 로봇 쪽에서는 주먹을 쥔 동안 집게 방향을 고정합니다(`rot_lock_closed`).
+
+## 3. 폴더 구조
+
+```
+Hand2Act/
+├── README.md
+├── requirements.txt
+├── THIRD_PARTY_NOTICES.md        외부 코드 출처·라이선스
+├── assets/
+│   ├── hand_landmarker.task      MediaPipe 손 모델 (Apache-2.0)
+│   ├── demo_arm.xml              6축 데모 팔 MJCF
+│   └── piper/                    AgileX PiPER 양팔 MuJoCo 장면 + URDF/메시 (MIT)
+├── configs/
+│   ├── default.yaml              기본 설정 (손 모델, PnP, 필터, 그리퍼 …)
+│   ├── mono_d415_demo.yaml       한 손 → 데모 팔
+│   ├── mono_d415_piper.yaml      한 손 → PiPER (시뮬)
+│   ├── mono_d415_piper_real.yaml 한 손 → 실제 PiPER
+│   ├── bimanual_d415_piper.yaml  양손 → PiPER 양팔 (시뮬)
+│   ├── bimanual_d435i_piper_real.yaml  양손 → 실제 PiPER 양팔 (최종 실험 설정)
+│   └── charuco_A4_5x7_40mm*.txt  인쇄한 ChArUco 보드 사양
+├── handdata/
+│   ├── core/       손 검출(tracker), PnP lifting, 카메라 모델, ChArUco 보드, 필터, 기하 유틸,
+│   │               RealSense RGB 입력, depth 기준 자세(평가 전용)
+│   ├── calib/      ChArUco 보드 생성, 카메라 보정, 손 모델 측정, 그리퍼 범위
+│   ├── robot/      손 → EE 매핑, 주먹 그리퍼·SteadyPalm, MuJoCo FK/IK, 실제 PiPER CAN 브리지
+│   ├── apps/       실행 프로그램 (아래 4절)
+│   ├── dataio/     에피소드 저장 (npz + json)
+│   ├── pipeline.py 프레임 단위 처리
+│   └── viz.py      화면 오버레이
+├── scripts/
+│   ├── download_model.sh         MediaPipe 모델 다시 받기 (이미 동봉됨)
+│   └── piper_teleop.sh           실제 PiPER 실행 도우미 (check → dry → live)
+└── tests/                        자동 테스트 (6절)
 ```
 
-Windows (PowerShell 5.1은 `&&` 미지원 → 한 줄씩)
-```powershell
-cd C:\Users\<사용자>\Projects\Hand2Act
-py -3.12 -m venv .venv
-.venv\Scripts\python -m pip install -r requirements.txt
-```
-MediaPipe 모델(`assets/hand_landmarker.task`)은 처음 실행할 때 자동으로 받습니다.
+### 주요 실행 프로그램 (`handdata/apps/`)
 
-## 전체 제출용 실행 묶음
-
-시뮬레이션과 실제 PiPER 제어를 포함하는 ZIP: [실행 방법과 포함 파일](submission/README_FULL.md).
-바로 받을 수 있는 검증본: [제출 ZIP과 체크섬](submission/releases/README.md).
-`.venv/bin/python scripts/build_submission.py`로 `dist/`에 만듭니다.
-`run_submission.py` 기본 모드는 최신 에피소드의 저장된 MuJoCo 궤적 재생, `--mode track`은 RGB 120프레임
-재추적, `--mode robot-dry`는 실제 브리지 경로의 무장치 Echo 검증입니다. 실제 CAN 제어 소스/설정과 Linux
-`robot-check`/`robot-camera-dry`/`robot-live` 진입점도 포함합니다. 기본 실행은 하드웨어를 열지 않습니다.
-이전 시뮬 전용 묶음은 [별도 안내](submission/README.md)를 참고합니다.
-
-## D415 RGB 단안 경로
-
-`mono_realsense`는 serial로 **color 스트림만** 열고, 활성 profile의 factory
-K/distortion과 기존 손 모델/PnP → EE pose → 선택적 상대 MuJoCo 제어를 사용합니다.
-stereo extrinsic, 런타임 보드 pose, 실제 로봇 드라이버는 사용하지 않습니다.
-
-저장소 루트에서 먼저 10초 RGB 검사를 실행합니다. 이 Mac에서는 기존 SDK 2.56.5가
-실패하고 별도 빌드한 2.59.2 + USB 3.2에서 **29.77 FPS / 286프레임 / gap 0**을
-확인했습니다. 아래는 이 로컬 비교 빌드를 사용하는 명령입니다. 기존 `.venv` SDK는
-그대로이며 `PYTHONPATH`를 지정한 실행에만 새 SDK를 적용합니다. Windows에서는
-`sudo env PYTHONPATH=...` 없이 `.venv\Scripts\python.exe`로 실행합니다.
-
-```sh
-H2A_SDK="$PWD/results/realsense_sdk_2_59_2/build_make/Release"
-sudo env PYTHONPATH="$H2A_SDK" .venv/bin/python -m handdata.apps.mono_realsense \
-  --serial <D415_SERIAL> --probe-only --headless --duration 10 --record
-```
-
-기본 profile은 640x480@30이며 `--width`, `--height`, `--fps`로 변경합니다.
-첫 프레임은 최대 10초(`--startup-timeout-ms`), 이후 프레임은 최대 2초 기다립니다.
-다른 profile이나 웹캠으로 자동 전환하지 않습니다. 장치 열거만 성공하거나
-0프레임인 실행은 스트리밍 성공이 아닙니다. `--probe-only`는 MediaPipe/IK를
-실행하지 않으므로 hand/pose 관련 0값은 검출 실패를 의미하지 않습니다.
-
-RGB 검사가 통과하면 **MediaPipe 0번(wrist)–9번(middle MCP)** 길이를 실측합니다.
-12번은 손가락 끝입니다. 아래 0.09는 실측이 9 cm일 때만 쓰는 예시입니다.
-손을 편 채 카메라를 향해 유지하면 30회 검출로 기존 ruler 손 모델을 생성합니다.
-
-```sh
-sudo env PYTHONPATH="$H2A_SDK" .venv/bin/python -m handdata.apps.mono_realsense \
-  --serial <D415_SERIAL> --wrist-middle 0.09 --duration 20 --record
-```
-
-포함된 demo arm으로 상대 teleoperation을 확인합니다. macOS의 보이는 MuJoCo
-viewer는 `mjpython`이 필요합니다. macOS에서는 OpenCV GUI 충돌을 피하려고
-카메라 영상을 별도 프로세스 창으로 표시하고, Windows/Linux에서는 같은 프로세스에서
-표시합니다. 카메라 창에는 랜드마크와 제어 상태, 유효 pose의 cam Z/추정 높이가 표시됩니다.
-두 창 모두 Space·종료 키를 받습니다. 카메라 창만 숨기려면 `--no-camera-preview`,
-화면 없이 검증하려면 `python`과
-`--sim --headless --duration 10`을 사용합니다.
-
-```sh
-sudo env PYTHONPATH="$H2A_SDK" .venv/bin/mjpython -m handdata.apps.mono_realsense \
-  --serial <D415_SERIAL> --wrist-middle 0.09 --sim --record
-```
-
-MuJoCo 창(또는 카메라 창)에서 `q`/Esc로 종료합니다. 보이는 live simulation은
-처음에는 멈춰 있으며, 유효 손 pose가 15프레임 이어져 `READY`가 되면 **Space로 시작**합니다.
-Space를 다시 누르면 일시정지합니다. 손을 0.4초 넘게 놓치면 자동 정지하고,
-다시 `READY`에서 Space를 눌러 현재 위치를 기준으로 시작합니다.
-`--duration`은 Space를 누르기 전 대기 시간도 포함하므로 자유롭게 시험할 때는 생략합니다.
-`--auto-start`, headless, replay는 자동 시작 경로입니다.
-`--hand-model <json>`으로 같은 손의 저장된 모델을 명시적으로 재사용할 수 있습니다.
-한 손만 보일 때 기존
-`hand.accept_other_side: true` fallback을 따르며, MediaPipe 좌우 라벨과
-`side_matched`/`SIDE_MISMATCH`는 원본대로 기록합니다.
-
-실시간 목표 pose에는 기존 **One Euro filter**가 적용됩니다. 기본 이동 배율은 0.5이고,
-단안 depth는 RGB/손 모델/PnP 추정값입니다. RealSense depth 센서는 사용하지 않습니다.
-이 demo 설정의 축은 위에서 내려다보는 카메라용이며, 기울어진 카메라는 고정된
-`--control-frame <json>`으로 테이블 수직축을 사용할 수 있습니다. 파일의 serial/profile/K가
-활성 카메라와 같아야 하며 카메라를 옮기면 다시 구합니다. 실행 중 보드를 추적하지 않습니다.
-이는 상대 시뮬레이션 좌표계로, 실제 로봇 base calibration은 아닙니다.
-같은 손 모양으로 **낮게 → 높게 → 낮게** 움직여 방향·반응·복귀를 확인합니다.
-정확한 cm 실측 없이도 이 확인은 가능하지만 절대 높이 정확도를 판정할 수는 없습니다.
-
-공식 NERO 단일 팔은 기존 양팔 생성 함수로 모델/TCP를 재사용하여 만들 수 있습니다.
-`main`에도 `assets/nero/`는 Git에서 제외되어 있으므로 모델은 별도로 준비합니다.
-공식 `agx_arm_sim`의 `mujoco/agilex_arm/agilex_nero` 폴더를 받은 뒤:
-
-```sh
-.venv/bin/python -m scripts.build_nero_single \
-  --nero-dir results/nero_official_20261130/mujoco/agilex_arm/agilex_nero \
-  --source-commit f8cd8b147c75d59e14f90fb0646770eefa268ed0
-sudo env PYTHONPATH="$H2A_SDK" .venv/bin/mjpython -m handdata.apps.mono_realsense \
-  --config configs/mono_d415_nero.yaml --serial <D415_SERIAL> \
-  --wrist-middle 0.09 --sim --record
-```
-
-생성기는 기존 `assets/nero/single/`을 덮어쓰지 않습니다. NERO 설정은
-`pos_scale=1.0`(손 이동량과 1:1), `rot_scale=0`이며, WeGo CAD 장착 배치와는 별도의 가상 단일 팔입니다.
-기존 양팔은 CAD와 모델을 복원한 뒤 `configs/nero_dual.yaml`로 사용합니다.
-NERO 위치 제어는 실시간 기록으로 확인했습니다. 기본 `rot_scale=0`은 집게 끝의
-방향을 고정하며, 개별 손목 관절을 잠그는 설정이 아닙니다. 상대 회전 추종은
-기존 명령 끝에 `--set teleop.rot_scale=0.5`를 붙여 시험합니다. 같은 live pose를
-재생한 IK 수렴률은 0/0.5/1.0에서 99.08/96.58/91.51%였으며,
-이 결과는 회전 추종의 실제 정확도나 새 실행의 성공률을 보장하지 않습니다.
-실제 로봇은 미검증입니다.
-
-NERO에서 `--control-frame`을 제공하면 가상 베이스는 RGB 중심축의 테이블 교점에서
-영상 오른쪽으로 0.20 m에 둡니다. 팔 작업 방향은 카메라 수평 전방에서 왼쪽 90°로
-돌려 책상 안쪽을 향합니다. 가상 카메라는 1인칭 눈 시점으로 베이스보다 뒤 0.45 m,
-왼쪽 0.22 m, 위 0.60 m에 두고, 팔 전방과 같은 수평 방향에서 아래로 35°를 봅니다.
-오른팔이 시야 오른쪽에서 앞으로 뻗는 배치입니다. 이는 사용자가 정한 가상 배치이며 실제 D415와 같은 위치의
-픽셀 정합이나 로봇 base calibration이 아닙니다. RGB 내참수의 화각을 사용하고,
-배치/관측 변환은 `session.json`의 `simulation_view`에 따로 저장합니다.
-`teleop.camera_view.base_right_m`, `work_yaw_offset_deg`, `eye_back_m`/`eye_left_m`/`eye_up_m`, `look_down_deg`로 조정합니다.
-control frame이 없으면 기존 자유 시점으로 실행합니다.
-
-NERO 기본 `teleop.align_control_to_view: true`는 **제어 축도 시점에 맞춥니다**.
-RGB의 좌우 이동은 가상 화면의 좌우 이동으로 매핑하며, 고정 테이블 기준 높이 축은
-유지합니다. 보정용 `T_control_camera`와 제어용 `R_sim_camera_control`은 별도로 저장합니다.
-
-기존 pinch 방식과 새 평면/주먹 방식은 `--method pinch|palm-fist`로 선택합니다.
-새 방식에서는 손가락을 모두 편 평평한 손을 15개 유효 프레임 유지해 21점 평면을
-기준으로 잡습니다. 이후 위치 기준은 손바닥 중심이고, 주먹을 쥘 때도 손바닥으로
-그 평면을 추적하므로 구부러지는 손끝이 기준 위치를 끌고 가지 않습니다.
-네 손가락 굽힘 평균 0.30 이상(각 0.18 이상)이고 엄지가 접힌 상태를 0.10초 유지하면 닫히며,
-평균이 0.20 이하로 펴지면 열립니다. 두 방식의 metric 깊이/기본 방향 추적은 기존 손바닥
-PnP를 공유하며, 새 방식이 독립적인 3D 정확도를 보장하지는 않습니다.
-
-현재 Mac의 새 방식/동일 입력 비교 기록:
-
-```sh
-sudo env PYTHONPATH="$H2A_SDK" .venv/bin/mjpython -m handdata.apps.mono_realsense \
-  --config configs/mono_d415_nero.yaml --serial <D415_SERIAL> \
-  --hand-model results/mono_d415_replays/mono_20261130_155646_atnu9ip9/hand_model.json \
-  --control-frame results/d415_table_frame_20261130_7o6kg22r/control_frame.json \
-  --method palm-fist --compare-methods --sim --record --set teleop.rot_scale=0.5
-```
-
-PiPER 큐브 쌓기(오른팔, 물리 시뮬레이션; NERO 대신 사용):
-
-```sh
-H2A_SDK="$PWD/results/realsense_sdk_2_59_2/build_make/Release"
-sudo env PYTHONPATH="$H2A_SDK" .venv/bin/mjpython -m handdata.apps.mono_realsense \
-  --config configs/mono_d415_piper.yaml --serial <D415_SERIAL> \
-  --hand-model results/mono_d415_replays/mono_20261130_155646_atnu9ip9/hand_model.json \
-  --control-frame results/d415_table_frame_20261130_7o6kg22r/control_frame.json \
-  --method palm-fist --sim --physics --record
-```
-
-`--physics`가 없으면 큐브를 잡을 수 없습니다. `R`은 큐브와 팔을 처음 상태로 되돌리고 일시정지합니다. 한글 입력 상태의 `ㄱ`도 `R`로 처리합니다.
-`--record-depth`를 추가하면 raw depth를 평가용으로만 저장합니다(제어에는 쓰지 않음). 비교 방법: `docs/DEPTH_COMPARISON.md`.
-주먹을 쥐고 펴는 동안 팔은 잠깐 멈추고 그 자리에서 다시 기준을 잡습니다(`teleop.grip_hold`). 목표 높이는 손끝이
-테이블에 눌리지 않게 제한됩니다(`table_floor`). 바닥 안내선이 초록이면 큐브가 집게 사이에 있습니다.
-집게 방향은 고정(`rot_scale=0`)이며 `assets/piper`는 `origin/feat/mono-palm-pnp` 2dcef7b에서 가져왔습니다(MIT).
-
-**자동 보고서:** `--record`로 촬영을 끝내면 백그라운드에서 세션 폴더의 `report/`에 `motion.mp4`(RGB | MuJoCo),
-`report.html`(RGB/depth의 카메라 z·월드 z 표와 그래프), `z_frames.csv`, `z_summary.json`을 만듭니다(한 손·양손 공통,
-depth 비교는 `--record-depth` 필요, 끄기 `--no-report`). 다시 만들기: `python -m handdata.apps.session_report <세션>`.
-
-양손 → PiPER 양팔(물리 시뮬레이션, 848×480, 스케일 1.5):
-
-```sh
-sudo env PYTHONPATH="$H2A_SDK" .venv/bin/mjpython -m handdata.apps.bimanual_realsense \
-  --serial <D415_SERIAL> \
-  --hand-model results/mono_d415_replays/mono_20261130_155646_atnu9ip9/hand_model.json \
-  --control-frame results/d415_table_frame_20261130_7o6kg22r/control_frame.json \
-  --record --record-depth
-```
-
-Space 시작/정지, `R` 리셋, `[` `]` 위치 스케일 ±0.25, `,` `.` 손목 회전 스케일 ±0.25(0 = 고정, 기본 1.0), `Y` yaw만/전체 회전 전환(기본 yaw), `q` 종료. 주먹은 손등이 카메라를 향하게 쥐세요(엄지 쪽을 위로 세우면 너클이 가려 튑니다).
-쥔 동안에는 집게 방향이 고정됩니다. 화면에 `GRASP`가 뜨면 큐브가 집게 사이에 있습니다. **손가락을 편 채 엄지를 손바닥 아래로 숨기면 그 팔만 정지**, 엄지를 내밀면 멈춘 자리에서 재개합니다(정지 중 손을 옮겨도 됨).
-한 손이 사라지면 그 팔만 멈추고 다시 보이면 이어집니다. 주먹 중에는 엄지로 정지할 수 없으니 잡은 채 쉬려면 손을 화면 밖으로 뺍니다.
-왼손 모델은 오른손을 좌우 반전해 씁니다(`--hand-model-left`로 교체). 848×480이 안 되면 `--width 640`.
-
-### 실제 PiPER teleop (Linux, CAN)
-
-시뮬레이션 IK가 만든 오른팔 관절각을 실제 PiPER가 따라갑니다(`--robot`, `configs/mono_d415_piper_real.yaml`).
-SDK 사용법은 Cashier 파이프라인(`flare/robots/piper_robot.py`)과 같습니다(piper_sdk 0.6.1).
-시뮬 모델과 실제 로봇의 관절 0점·방향은 같습니다: 컨트롤러 끝점(플랜지)과 시뮬 FK 차이 3.6 mm (`can_slave`).
-카메라–로봇 base 보정은 없습니다. 손 이동 방향은 시뮬과 같은 상대(clutch) 매핑입니다.
-
-준비: D415 또는 D435i (D405는 왜곡 모델 때문에 거부), `can_slave` UP(Cashier `piper_set.sh`), 같은 팔을 조종하는
-다른 프로그램 끄기, `.venv/bin/pip install piper_sdk==0.6.1`, 비상정지 스위치를 손에.
-
-```sh
-export H2A_WRIST_MIDDLE=0.09          # 조작하는 사람의 손목~가운뎃손가락 뿌리 길이 [m]
-scripts/piper_teleop.sh check         # 1) 읽기 전용: 상태 normal, other_program 0 Hz, link6 차이 ≈ 수 mm
-scripts/piper_teleop.sh dry           # 2) 카메라+시뮬, 로봇은 읽기만. 손 방향 확인 (H2A_AXES)
-scripts/piper_teleop.sh live          # 3) yes 입력 → enable → 홈 자세(약 12 s) → READY 에서 Space
-scripts/piper_teleop.sh off           #    프로그램이 토크를 켠 채 끝났을 때만, 팔을 받친 뒤
-scripts/piper_teleop.sh bi-dry        # 양손 → 양팔 (오른팔 can_slave, 왼팔 can_master), 로봇은 읽기만
-scripts/piper_teleop.sh bi-live       # 양손 → 양팔 실제로 (yes 한 번 → 두 팔 enable → 함께 홈 자세 → Space)
-scripts/piper_teleop.sh grip-test     # 그리퍼만 천천히 닫았다 열어 실제 범위 측정 (팔 관절은 꺼진 채)
-scripts/piper_teleop.sh grip-zero can_master   # 그리퍼 0점: 끈 뒤 손으로 끝까지 닫고 Enter
-```
-
-양손(`bimanual_realsense --robot`, `configs/bimanual_d435i_piper_real.yaml`)은 팀원의 양손 시뮬 기능을 그대로 씁니다:
-손목 yaw 회전(쥔 동안 고정, `,` `.` 로 회전 스케일, `Y` yaw/전체), steady palm. 실기 설정에서 **파지는 엄지 빼고 네 손가락만
-움켜쥐기**(`fist.thumb_fold: 0`)이고, **엄지 숨김 정지는 껐습니다**(`thumb_pause.enabled: false`). 한 팔을 멈추려면
-그 손을 화면 밖으로 빼면 됩니다: 0.4 s 안 보이면 그 팔은 그 자리에 서고, 다시 15 프레임(0.5 s) 보이면 현재 팔 자세에서 이어집니다
-(클러치). 전체는 Space. 다시 켜려면 `enabled: true`(이미지 기준 `measure: image`).
-주먹 프레임의 손바닥 재투영 오차가 6 px 를 넘으면 그 프레임은 버리고 팔을 세웁니다(풀면 목표가 튐). 주먹은 손등이 카메라를 향하게,
-옆으로 굴리지 말고 쥐세요. 손목이 화면 아래로 나가면 그 팔은 멈춥니다(`edge_hold`).
-실기 위치 스케일 2.0, 좌우(로봇 y)만 추가로 1.5배(`pos_axis_scale: [1, 1.5, 1]` → 좌우 3배), 목표 속도 0.5 m/s, 회전 60°/s.
-두 팔 간격 잠금은 껐고(`pair_min_dist_m: 0`, 실물 간격이 시뮬보다 넓음), 팔별 작업공간 y는 ±0.35 m 입니다.
-손이 카메라에 가까우면(13–29 cm) 화면 안에서 좌우로 움직일 여지가 작으니 35–50 cm 정도 떨어져서 하세요.
-손 모델은 `H2A_HAND_MODEL`(기본: 가장 최근 한 손 세션의 `hand_model.json`). `--control-frame` 없이 `cam_axes_in_base`로 축을 정합니다.
-주먹 판정은 이 D435i 시점에 맞춰 `teleop.fist: {close_mean: .22, open_mean: .14, min_finger: .08, thumb_fold: 0}`
-(약지·새끼 굽힘이 작게 추정되어 기본값은 주먹 프레임 대부분을 놓침). 주먹은 손등이 카메라를 향하게 쥐세요.
-
-방향: 시뮬 창은 로봇 뒤에서 앞을 보는 시점입니다. `dry`에서 손을 오른쪽/화면 위/카메라 쪽으로 움직이면 시뮬 팔이
-오른쪽/앞/위로 가야 합니다. 실기 설정 기본값은 이 책상 D435i에 맞춘 `[-y, -x, -z]`(화면 위 = 로봇 앞)입니다.
-화면에서 로봇 앞쪽이 아래면 `H2A_AXES="[y, x, -z]"`, 오른쪽 `"[x, -y, -z]"`, 왼쪽 `"[-x, y, -z]"`.
-실제 팔도 시뮬과 같은 방향(로봇 base 기준)으로 움직이므로 로봇 뒤에서 보면 시뮬 창과 같게 보입니다.
-속도는 `H2A_SPEED`(기본 20 deg/s).
-
-| 키 | 동작 |
+| 파일 | 역할 |
 |---|---|
-| Space | 손 추종 시작/정지. 정지·손 놓침 중 팔은 마지막 목표에서 멈춤 |
-| E (한글 `ㄷ`) | 컨트롤러 비상정지(`EmergencyStop`). 재개는 프로그램 재시작 |
-| R | 시뮬 리셋 + 실제 팔 홈 자세로 이동(도착 전 Space 막힘) |
-| q | 종료: 휴식 자세로 천천히 이동 → 도착하면 토크 끔. 미도착이면 팔을 받치고 Enter 할 때만 끔 |
-| Ctrl+C | 그 자리에서 부드럽게 정지. 휴식 이동·토크 끄기는 터미널에서 Enter 로 확인한 뒤에만 |
+| `bimanual_realsense.py` | **최종 시스템.** RGB 1대 → 양손 → PiPER 양팔 (시뮬 / 실제) |
+| `mono_realsense.py` | 한 손 버전. 손 모델(자 방식) 생성, 녹화, 재생 |
+| `robot_link.py`, `piper_check.py`, `piper_gripper.py` | 실제 PiPER 연결, 읽기 전용 점검, 그리퍼 보정 |
+| `depth_compare.py` | **실험 1:** 녹화 세션의 RGB 추정 동작과 depth 기준 동작 비교 |
+| `session_report.py` | 녹화 세션 자동 보고서 (영상, z 그래프) |
+| `quicktest.py` | 웹캠만으로 손 6DoF 추출 확인 (근사 K) |
+| `teleop.py` | 웹캠 → MuJoCo 상대 teleop (공용 시뮬 장면 `SimScene` 포함) |
+| `offline.py`, `live.py`, `postprocess.py` | 영상/카메라 → 에피소드 기록 → 보간·smoothing·IK 검사 |
+| `eval_board_gt.py`, `eval_marker_gt.py` | 책상 위 손 / 손등 마커로 lifting 정확도 평가 |
+| `absolute_replay.py`, `compare_mono_methods.py` | 녹화 시연을 시뮬에서 절대 좌표로 재생, 그리퍼 방식 비교 |
 
-명령이 튀지 않게 하는 장치(`robot/piper_real.py`): 손 추종은 관절 속도 20 deg/s·가속 150 deg/s² 궤적,
-홈/휴식 이동은 관절 직선 + min-jerk(시작·끝 속도 0, 최고 15 deg/s)이고 출발 전에 경로를 시뮬 FK로 검사해
-팔 링크·TCP가 base 위 3 cm 아래로 내려가면 거부합니다. 움직이던 중에 이동하면 먼저 멈춘 뒤 출발합니다.
-명령 스레드가 늦어도 밀린 틱을 몰아 보내지 않고, 보내기 직전 직전 명령과의 차이가 허용 속도를 넘으면 보내지 않고
-FAULT입니다. enable 전에 모터별 드라이버 오류를 확인하고(오류면 시작 안 함), enable 뒤에 CAN 제어 모드를 설정해 피드백으로 확인한 다음에만 움직입니다(실패하면 켠 모터를 다시 끔). 보낸 명령과 실측이 8° 넘게 벌어지면(로봇이 안 따라옴) 바로 FAULT이고 컨트롤러 목표를 실측 자세로 덮어써서 늦게 따라잡는 움직임을 막습니다. 손 pose가 한 프레임에 20°/3 cm 넘게 바뀌면 그 프레임을
-버리고, 목표 관절이 한 프레임에 8° 넘게 바뀌거나 실측과 20° 넘게 벌어지면 거부하고 일시정지합니다. TCP가 작업공간
-(base 기준 x 0.10–0.55, y ±0.35, z 0.05–0.45 m) 밖이거나 IK 오차가 2 cm를 넘어도 보내지 않습니다. 거부한 목표는
-시뮬 팔도 마지막으로 보낸 자세로 되돌립니다. `arm_status` 이상, 피드백 0.5 s 끊김, 다른 프로그램의 명령은 멈추거나
-시작을 거부합니다. `--headless`/`--auto-start`와 live는 같이 쓸 수 없습니다.
-기록: `poses.npz`의 `robot_result`, `robot_q_target_deg`/`robot_q_cmd_deg`/`robot_q_meas_deg`, `robot_gripper_*_mm`,
-`robot_arm_status`, `robot_lag_deg`, `robot_tcp_base`, `session.json`의 `robot`.
-녹화 세션으로 하드웨어 없이 같은 경로를 확인할 수 있습니다(녹화 시각에 맞춰 재생):
-`--replay <세션> --sim --headless --robot dry --robot-can none`.
+## 4. 설치
 
-처음 손을 펴서 평면 기준을 잡고 `READY`에서 Space로 시작합니다. 창의 숫자 키로
-관측 구간을 표시합니다: `1` 편 손 정지, `2` 위치 이동, `3` 회전, `4` 주먹 정지,
-`5` 펴기/쥐기 반복, `0` 자유 움직임. 정지 구간은 각각 3초 이상 유지합니다.
-정확한 cm 이동 실측은 요구하지 않습니다. 실제 움직인 구간을 정지로 표시하면
-흔들림 지표에 실제 이동이 섞이므로 해당 구간을 다시 기록합니다.
+Python 3.12를 권장합니다. 개발과 검증은 macOS(ARM)과 Linux에서 했습니다.
 
-```sh
-.venv/bin/python -m handdata.apps.compare_mono_methods \
-  data/mono_d415/mono_REPLACE_WITH_RECORDED_SESSION
-```
-
-`--compare-methods`는 한 번 검출한 같은 입력에서 양쪽 pose/그리퍼를 기록합니다.
-비교기는 양쪽 기준 설정이 끝난 뒤의 공통 프레임에서 이동/회전 변화, 큰 튐,
-표시한 정지 구간의 흔들림, 원하는 개폐 상태와의 일치 및 동일 제어 구간 IK 오차를
-새 `results/mono_method_comparisons/` 폴더에 저장합니다. 원점 정의가 다른 두 pose의
-서로 간 위치 차이를 정확도 오차로 사용하지 않습니다. 표시 없는 이전 영상으로는
-정지 정확도/파지 성공률/절대 3D 정확도 우열을 판정하지 않습니다.
-
-저장된 `--record` 세션은 카메라와 sudo 없이 재처리할 수 있습니다. 입력의 RGB와
-타임스탬프는 그대로 두고 새 출력 폴더를 만듭니다. 아래 경로는 실제 세션 경로로
-바꿉니다. replay는 가능한 속도로 처리하며, live FPS/지연 측정으로 해석하지 않습니다.
-
-```sh
-.venv/bin/python -m handdata.apps.mono_realsense \
-  --replay data/mono_d415/mono_REPLACE_WITH_RECORDED_SESSION \
-  --wrist-middle 0.09 --sim --headless --out results/mono_d415_replays
-```
-
-매 실행은 Git에서 제외된 `data/mono_d415/mono_<시각>_<고유값>/`에 저장됩니다.
-factory `intrinsics_color.json`, 생성 시 `hand_model.json`, 설정/장치/요약
-`session.json`, 센서 시각/domain·frame number·host monotonic ns·가용 metadata
-`frames.jsonl`, UV/3D/카메라 EE/품질/선택적 sim 관절값 `poses.npz`를 생성합니다.
-NPZ에는 추정 `ee_pos_control`, `sim_control_enabled`, 필터 전후 목표 위치
-`sim_target_pos_raw`/`sim_target_pos_filtered`, simulation FK `sim_ee_pos`도 구분하여 저장합니다.
-`--record`는 처리한 입력 RGB를 `rgb/*.png`로 보존합니다. sudo로 만든 새 세션은
-호출 사용자에게 소유권을 돌려줍니다. 요약 FPS는 해당 처리 경로의 측정이며
-`processed_fps`는 시작 대기/종료 시간도 포함합니다. host receive-to-output 지연은
-노출 지연을 포함하지 않습니다. probe의 지연은 손 추적 지연이 아닙니다. 단안 크기는 실측
-손 모델에 의존합니다. 기존 `NO_BOARD` 플래그가 있어도 카메라 pose는 별도의
-`valid_camera_pose`로 판정하며, 이를 로봇 base 좌표로 해석하지 않습니다.
-
-## 빠른 테스트 (캘리브레이션 없이 노트북 웹캠)
-
-```powershell
-.venv\Scripts\python -m handdata.apps.quicktest --wrist-middle 0.09
-```
-- `--wrist-middle`: 손목 관절 ~ 가운뎃손가락 뿌리 관절(주먹 쥘 때 튀어나오는 마디) 길이를 자로 잰 값 [m]
-- 시작하면 손을 펴서 카메라를 향해 1~2초 들고 있기 → 손 모델 자동 생성 (`k`로 다시)
-- 근사 K(화각 `--hfov`, 기본 65°)를 쓰므로 **깊이는 f 오차에 비례해서 틀림**. 줄자로 손을 카메라에서
-  50cm에 두고 화면의 z가 50cm가 되도록 `--hfov`를 조정하면 대략 맞출 수 있음 (z ∝ f)
-- 왼손이면 `--set hand.side=left`, 외장 웹캠이면 `--camera 1`
-
-확인할 것
-1. 초록 원(손 모델 재투영)이 빨간 점(검출)과 겹치는지 — reproj 수 px 이하
-2. 손을 돌리면 palm 좌표축이 같이 도는지, 뒤집힌 축으로 튀는 프레임(flip)이 없는지
-3. 손을 카메라 쪽으로 당기면 z가 줄고, 우측 하단 top view의 점이 아래로 내려가는지
-4. 엄지·검지를 붙이면 gripper가 0 쪽으로 가는지
-5. `r`로 기록하면 `data/quicktest/qt_*/episode.npz`에 카메라 기준 EE(`ee_pos_cam`, `ee_quat_cam`) 저장
-
-## 사용 순서
-
-모든 명령은 프로젝트 루트에서 실행. 설정은 `configs/default.yaml`, 일회성 변경은 `--set key=value`.
-
-**0) 보드 출력**
 ```bash
-python -m handdata.calib.make_board --out calib/charuco_A4.png --hand-marker-id 40
+python3.12 -m venv .venv
+source .venv/bin/activate            # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
 ```
-A4에 100% 배율로 인쇄 → 폼보드 등 평평한 판에 부착 → 사각형 한 칸을 자로 재서
-`board.square_length`, `board.marker_length` 수정 (이 값이 모든 metric의 기준).
 
-**1) 카메라 intrinsic** — 수집 때와 같은 해상도·방향·렌즈로, 보드를 화면 곳곳·여러 각도로 20~30초 촬영
+- `pyrealsense2`는 RealSense 카메라를 쓸 때만 필요합니다. 설치가 안 되는 환경이면 `requirements.txt`에서 그 줄을 지우고 설치해도 테스트와 웹캠 모드는 동작합니다.
+- 실제 PiPER를 쓸 때만 `pip install piper_sdk==0.6.1`이 추가로 필요합니다 (Linux, CAN).
+- macOS에서 MuJoCo 창을 띄우려면 `python` 대신 `mjpython`을 씁니다.
+
+## 5. 실행
+
+모든 명령은 압축을 푼 `Hand2Act/` 폴더에서 실행합니다.
+
+### 5.1 카메라 없이: 자동 테스트
+
 ```bash
-python -m handdata.calib.intrinsics --video calib_raw/intrinsic.mov      # → calib/intrinsics.json
+python -m pytest tests -q
 ```
 
-**2) 손 모델** — 손을 보드 옆 책상에 쫙 펴서 올리고, 보드와 손이 함께 보이게 위에서 3~5초 (카메라 각도 조금씩 바꿔가며)
+### 5.2 웹캠만으로: 손 6DoF 추출 확인
+
 ```bash
-python -m handdata.calib.hand_model --video calib_raw/hand_flat.mov      # → calib/hand_model.json
-# 비교용 자 방식
-python -m handdata.calib.hand_model --method ruler --ruler-wrist-middle 0.088 \
-    --video calib_raw/hand_flat.mov --out calib/hand_model_ruler.json
+python -m handdata.apps.quicktest --wrist-middle 0.09
 ```
-출력되는 wrist–middle MCP 길이를 자로 잰 값과 비교해서 sanity check. `calib/hand_model_check.jpg`로 검출 확인.
 
-**3) 그리퍼 범위** — 손을 공중에 두고 엄지·검지를 최대로 벌렸다 붙였다 5~10회
+- `--wrist-middle`: 자로 잰 손목(0번)–가운뎃손가락 뿌리(9번) 길이 [m]
+- 시작 후 손을 편 채 1~2초 들고 있으면 손 모델이 만들어지고, 손바닥 좌표축과 EE 위치가 화면에 표시됩니다.
+- 웹캠은 화각으로 만든 근사 K를 쓰므로 깊이의 절대값은 정확하지 않습니다 (`--hfov`로 조정).
+
+### 5.3 RealSense RGB: 손 모델 만들기 → 양손 시뮬
+
 ```bash
-python -m handdata.calib.gripper_range --video calib_raw/pinch.mov       # → calib/gripper_range.json
+# 1) 한 손 모드로 손 모델(hand_model.json) 생성 + 녹화
+python -m handdata.apps.mono_realsense --serial <카메라_시리얼> --wrist-middle 0.09 --record
+
+# 2) 양손 → PiPER 양팔 MuJoCo (물리 시뮬)
+mjpython -m handdata.apps.bimanual_realsense --serial <카메라_시리얼> \
+  --hand-model data/mono_d415/<세션>/hand_model.json --record
 ```
 
-**4) base frame** — 보드를 로봇 기준 고정 위치에 두고 `board.board_in_base`에 보드 원점(좌상단 코너)의 base 기준
-위치·자세 입력. 기본값(`rpy_deg: [180,0,0]`)은 책상에 눕힌 보드의 z(아래)를 base z(위)로 뒤집는 것.
+- 손을 편 채 15프레임 유지하면 `READY`가 되고, **Space**로 시작/정지합니다.
+- 주먹 = 그리퍼 닫힘입니다. 손등이 카메라를 향하게 쥐세요.
+- 그 밖의 키: `R` 리셋, `[` `]` 위치 배율, `,` `.` 손목 회전 배율, `Y` yaw만/전체 회전, `q` 종료.
+- `--record-depth`를 추가하면 D435i depth를 평가용으로만 함께 저장합니다.
 
-**5) 수집**
+### 5.4 실제 PiPER 양팔 (Linux, CAN)
+
 ```bash
-# 오프라인 (권장): 녹화 → 데이터
-python -m handdata.apps.offline --video data/raw/ep001.mov --out data/ep001 --preview
-# 실시간: 카메라/스트림 → MuJoCo 시뮬 teleop + 기록 (r: 기록, c: 리셋, q: 종료)
-python -m handdata.apps.live --camera 0 --sim
+export H2A_WRIST_MIDDLE=0.09
+scripts/piper_teleop.sh check     # 읽기 전용 점검 (명령 전송 없음)
+scripts/piper_teleop.sh bi-dry    # 카메라 + 시뮬, 로봇은 읽기만
+scripts/piper_teleop.sh bi-live   # 실제로 움직임 (yes 입력 → enable → 홈 자세 → Space)
 ```
 
-**6) 후처리** — 짧은 결측 보간 → 양방향 smoothing → IK feasibility
+- 설정은 `configs/bimanual_d435i_piper_real.yaml`입니다.
+- 카메라–로봇 base 사이 보정은 하지 않습니다. 손이 움직인 양만큼 로봇이 움직이는 **상대(clutch) 매핑**이고, 위치 배율은 2.0입니다.
+- 손목 회전은 yaw만 따라가고, 주먹을 쥔 동안에는 고정됩니다.
+- 안전장치(`robot/piper_real.py`):
+  - 관절 속도·가속도 제한, 작업공간 제한, 두 팔 간섭 검사
+  - 한 프레임에 손이 20° 또는 3 cm 넘게 바뀌면 그 프레임을 버림
+  - 피드백이 끊기면 정지, `E` 키 비상정지
+
+### 5.5 실험 1: 손 크기 기반 깊이 vs D435i depth
+
+`--record --record-depth`로 녹화한 세션에서 실행합니다.
+
 ```bash
-python -m handdata.apps.postprocess data/ep001                          # → episode_proc.npz
+python -m handdata.apps.depth_compare compare <녹화_세션_폴더> --video
 ```
 
-**7) 평가**
-```bash
-# 책상 위 손 GT (2D→3D 복원 오차만 분리 측정)
-python -m handdata.apps.eval_board_gt --video eval/hand_table.mov --out results/pnp.json
-# 손등 ArUco 마커 (공중 일관성)
-python -m handdata.apps.eval_marker_gt --video eval/marker_hand.mov --marker-id 40 --marker-size 0.030
-```
+- 기준 동작은 손목 + 손가락 뿌리 4개 주변 11×11 depth 중앙값에 손바닥 모델을 강체 정합해서 만듭니다 (`core/depth_reference.py`).
+- depth는 피부 표면을 재므로 절대 정답이 아니라 비교 기준입니다.
 
-## Ablation 예시
+## 6. 테스트 (`tests/`)
 
-검출은 한 번만 돌리고(`detections.npz` 캐시) lifting 설정만 바꿔 재처리:
-```bash
-python -m handdata.apps.offline --video data/raw/ep001.mov --out data/ep001 --reuse-detections \
-    --set lifting.finger_method=ray_bone --name episode_raybone.npz
-```
+모든 테스트는 **합성 데이터나 가짜(echo) 드라이버**를 써서, 카메라와 실제 로봇 없이 돌아갑니다.
 
-| 항목 | 설정 키 | 값 |
+| 파일 | 테스트 수 | 확인하는 내용 |
 |---|---|---|
-| lifting 방법 | `lifting.method` | `pnp` / `size_ratio` (레퍼런스 방식 baseline) |
-| PnP 해법 | `lifting.pnp_method` | `ippe` / `sqpnp` / `iterative` |
-| 손가락 복원 | `lifting.finger_method` | `umeyama` / `ray_bone` |
-| 손 모델 | `paths.hand_model` | board 방식 / ruler 방식 json |
-| 손 두께 보정 | `hand_model.plane_offset` | 0 ~ 0.015 m |
+| `test_core.py` | 11 | 손바닥 좌표계, Umeyama 정렬, 광선–평면 교점, 손 모델 크기, **PnP lifting 정확도(노이즈 유무)**, 손가락 복원, **IPPE 후보 선택(시간 연속성·법선)**, 손 크기 비율 baseline |
+| `test_board_pipeline.py` | 7 | 렌더링한 ChArUco 보드의 자세 추정, **카메라 보정으로 K 복원**, 보드 방식 손 모델, 좌표 변환, 저장/로드, IK, 오프라인 처리 CLI |
+| `test_quicktest.py` | 3 | 근사 K, 자 방식 손 모델 → 카메라 기준 EE, 웹캠 모드 헤드리스 실행 (실제 MediaPipe 사용) |
+| `test_mono_realsense.py` | 17 | RealSense RGB 입력 규약(공장 K, 지원하지 않는 왜곡 모델 거부), 한 손 → IK → 녹화, 녹화 재생, 시작/정지 조건 |
+| `test_bimanual.py` | 13 | 양손 좌우 매칭(라벨 뒤바뀜·한 손 사라짐), 거울 대칭 왼손 모델, 손별 팔 제어, 한 손을 놓치면 그 팔만 정지 |
+| `test_palm_fist.py` | 5 | **주먹 그리퍼 판정**(네 손가락 모두 굽힘, 핀치·C자 손은 닫히지 않음), 손바닥 기준 자세, 시뮬 그리퍼 연동 |
+| `test_piper_single.py` | 4 | PiPER 물리 장면에서 큐브 집기·쌓기, 시점 정렬, 리셋 |
+| `test_piper_real.py` | 41 | **실제 PiPER 브리지 안전 규칙**: 속도·가속 제한, min-jerk 이동, dry 모드에서 명령 미전송, 시작 확인·이상 상태 거부, 비상정지, 종료 순서 |
+| `test_robot_link.py` | 13 | 시뮬 앱 ↔ PiPER 연결: 두 팔 간섭 검사와 되돌림, 상태 표시, 실제 설정값 |
+| `test_depth_compare.py` | 5 | **실험 1 도구**: depth–color 정렬, 불량 패치 제외, 기준 자세 복원, 알려진 깊이 배율 오차 측정 |
+| `test_session_report.py` | 5 | 녹화 보고서 수치, depth 없는 보고서, 속도 제한, 화면 가장자리 정지 |
+| `test_absolute_replay.py` | 5 | 절대 좌표 재생: 테이블·큐브 위치 복원, 결측 보간, 녹화 그리퍼로 잡기 시점 결정 |
+| `test_camera_preview.py` | 3 | 카메라 미리보기 창이 녹화·키 입력을 막지 않음 |
 
-## 구조
+`tests/synthetic.py`는 테스트용 가상 카메라, 손 모델, 관절점을 만드는 도우미입니다.
 
-```
-handdata/
-  core/      landmarks, geometry(SE3·palm frame·Umeyama), camera, board(ChArUco·광선-평면 교차),
-             tracker(MediaPipe), lifting(PnP·손가락·baseline), filters, video
-  calib/     make_board, intrinsics, hand_model, gripper_range
-  robot/     retarget(손→EE·그리퍼), kinematics(MuJoCo 범용), ik(DLS)
-  dataio/    episode (npz + json 저장/로드)
-  apps/      quicktest, offline, live, postprocess, eval_board_gt, eval_marker_gt
-  pipeline.py  프레임 단위 처리 (이미지와 분리 → live/offline/테스트 공용)
-  viz.py       오버레이
-configs/default.yaml   assets/demo_arm.xml   tests/
-```
+총 132개. 검증 결과 (Linux, Python 3.13, 2026-12-09): **128 passed, 3 skipped, 1 failed**
+- skipped 3개는 녹화 세션 데이터가 필요한 재생 테스트입니다. 실험 데이터는 이 압축 파일에 넣지 않았습니다.
+- failed 1개(`test_robot_link.py::test_one_arm_moving_into_the_other_is_rejected_but_far_moves_pass`)는 테스트 쪽 타이밍 문제입니다. 가짜 로봇 스레드가 테스트가 목표를 바꾸기 전에 먼저 명령을 보내서 생겨요. 원본 저장소에서 따로 실행해도 같고, 실행 순서에 따라 통과하기도 합니다.
+- MediaPipe를 쓰는 Linux 환경에는 `libEGL`이 필요합니다 (예: `apt install libegl1`).
 
-## 저장 포맷
+## 7. 결과 요약
 
-`episode.npz` (프레임 T개): `t, valid, flags, ee_pos(T,3), ee_quat(T,4 xyzw), gripper(T,), pinch_dist,
-reproj_px, T_base_ee, T_base_hand, T_cam_hand, T_cam_board (T,4,4), kp3d_base, kp3d_cam (T,21,3), uv (T,21,2)`
-`episode_proc.npz`: 보간·smoothing된 `ee_pos, ee_quat, gripper` + IK `q, ik_ok, ik_pos_err`.
-`meta.json`: 좌표계·단위 규약, 설정 스냅샷, 플래그 통계. 결측은 NaN.
+| 항목 | 결과 | 비고 |
+|---|---|---|
+| 주먹 상태에서 한 프레임에 35 mm 넘게 튄 비율 | 3.27% → **0.34%** | SteadyPalm 적용 전후, 녹화 4세션 오프라인 (같은 데이터로 파라미터 조정) |
+| 주먹 상태 깊이 방향 떨림 | 4.26 → **2.19 mm** | 라이브 세션 |
 
-flags (bitmask): 1 no_hand · 2 no_board · 4 pnp_fail · 8 high_reproj · 16 interpolated · 32 ik_fail · 64 side_mismatch
+## 8. 한계
 
-## 로봇 교체 (PiPER / SO-101 등)
+- **깊이 방향 오차가 가장 큽니다.** 카메라 1대(단안)라 깊이는 손 크기에서 간접적으로 구하기 때문입니다.
+- **손 모델에 의존합니다.** 실측 손 크기가 틀리면 깊이가 같은 비율로 틀립니다. 실험에서는 자로 잰 손목–가운뎃손가락 뿌리 길이(0.09 m)로 만든 손 모델을 썼습니다. ChArUco 보드로 재는 방식은 `calib/hand_model.py`에 있습니다.
+- 손바닥을 강체·평면으로 가정해서 주먹을 쥐면 오차가 커집니다. SteadyPalm으로 줄였지만, 손등이 카메라를 향하는 주먹을 전제로 합니다.
+- 카메라 시야가 좁아 손이 화면 밖으로 나가면 추적이 끊기고 그 팔은 정지합니다.
+- 실제 로봇 제어는 카메라–로봇 base 보정 없는 상대(clutch) 매핑입니다.
 
-`robot.mjcf`, `robot.joints`, `robot.ee_site`, `robot.home_q`, `robot.gripper_joints`만 바꾸면 됨
-(MJCF는 mujoco_menagerie 등에서). EE site 축 규약이 다르면 `retarget.tool_axes_in_palm` / `extra_rpy_deg`로 맞춤.
-MuJoCo world = 로봇 base로 가정.
+## 9. 외부 코드와 라이선스
 
-## 촬영 체크리스트 (iPhone)
-
-- 해상도·fps·렌즈(1x) 고정, **영상 안정화와 자동 렌즈 전환 끄기** (켜져 있으면 K가 변함)
-- 카메라 설정 → 포맷 → "높은 호환성"(H.264), HDR 비디오 끄기 (OpenCV 호환)
-- 캘리브레이션과 수집 영상의 방향(세로/가로)이 같아야 함 — 다르면 `check_frame`이 에러를 냄
-- 수집 중 보드가 항상 일부라도 보이게 (ChArUco는 부분 가림 허용, 코너 6개 이상)
-
-## 알려진 한계
-
-- 손바닥 강체·평면 가정: 주먹 쥐면 MCP 아치가 생겨 오차 증가 → `eval_marker_gt`로 정량화
-- 정면 근처에서 IPPE flip ambiguity: 이전 프레임 연속성 → MediaPipe 상대 깊이 법선 순으로 해결
-  (합성 테스트에서 이전 프레임 정보 없이 200회 중 10회 오선택)
-- 깊이 오차 ∝ 거리²: 손을 멀리 뻗을수록 나빠짐 (`eval_board_gt`의 거리 구간별 결과 참고)
-- 물체를 쥐면 손가락·손바닥 가림 → 재투영 오차 플래그로 거르고 짧은 결측만 보간
+- **MediaPipe HandLandmarker 모델** (`assets/hand_landmarker.task`): Google, Apache-2.0
+- **advaithdasu/hand-control-robot** (MIT): One Euro 필터, DLS IK, MuJoCo FK, 데모 팔 MJCF를 가져와 수정했습니다. 자세한 내용은 `THIRD_PARTY_NOTICES.md`에 있습니다.
+- **agilexrobotics/agx_arm_urdf** (MIT): PiPER URDF와 메시. `assets/piper/README.md`를 참고하세요.

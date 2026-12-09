@@ -1,8 +1,8 @@
 """웹캠 손 → MuJoCo 로봇 실시간 teleop (상대 매핑 + clutch). 캘리브레이션 없이 바로 동작.
 
-    python -m handdata.apps.teleop --config configs/nero_dual.yaml                 # 양손 → 양팔
-    python -m handdata.apps.teleop --config configs/nero_dual.yaml --arms right    # 오른손 → 오른팔
-    python -m handdata.apps.teleop --config configs/nero_dual.yaml --replay data/teleop/tp_xxx.npz
+    python -m handdata.apps.teleop --config configs/bimanual_d415_piper.yaml                 # 양손 → 양팔
+    python -m handdata.apps.teleop --config configs/bimanual_d415_piper.yaml --arms right    # 오른손 → 오른팔
+    python -m handdata.apps.teleop --config configs/bimanual_d415_piper.yaml --replay data/teleop/tp_xxx.npz
 
 절대 좌표 대신 '손이 움직인 만큼' 로봇을 움직임 (VR teleop의 clutch 방식):
     손이 처음 보인 순간(또는 space)에  손 pose H0, 로봇 EE pose E0 를 anchor
@@ -394,7 +394,7 @@ def main():
 
     cfg = load_config(a.config, a.set)
     if "arms" not in cfg:
-        raise SystemExit("config에 arms 항목이 없음 → configs/nero_dual.yaml 참고")
+        raise SystemExit("config에 arms 항목이 없음 → configs/bimanual_d415_piper.yaml 참고")
     if a.replay:
         return replay(cfg, a.replay, a.speed)
     tcfg = cfg.teleop
